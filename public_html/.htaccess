@@ -1,0 +1,64 @@
+# =====================================================================
+# Oil Analysis Reporting Platform
+# DirectAdmin / Apache / LiteSpeed
+# =====================================================================
+
+Options -Indexes -MultiViews
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # ---- Force HTTPS (also enforced in PHP) ----
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !https
+    RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+    # ---- Serve real files and directories directly ----
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+
+    # ---- Everything else goes to the front controller ----
+    RewriteRule ^ index.php [L]
+</IfModule>
+
+# ---------------------------------------------------------------------
+# Block access to anything sensitive that ends up here by accident
+# ---------------------------------------------------------------------
+<FilesMatch "(^\.|composer\.(json|lock)|\.(sql|log|md|ini|sh|bak|yml|yaml)$|config\.php)">
+    Require all denied
+</FilesMatch>
+
+# ---------------------------------------------------------------------
+# Security headers (PHP sets these too; this covers static files)
+# ---------------------------------------------------------------------
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "DENY"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always unset X-Powered-By
+</IfModule>
+
+# ---------------------------------------------------------------------
+# Upload limits. If your host ignores these, set them in the
+# DirectAdmin PHP settings panel instead.
+# ---------------------------------------------------------------------
+<IfModule mod_php.c>
+    php_value upload_max_filesize 20M
+    php_value post_max_size 22M
+    php_value max_execution_time 120
+    php_value memory_limit 256M
+    php_flag display_errors Off
+</IfModule>
+
+# ---------------------------------------------------------------------
+# Static asset caching
+# ---------------------------------------------------------------------
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType text/css "access plus 7 days"
+    ExpiresByType application/javascript "access plus 7 days"
+    ExpiresByType image/svg+xml "access plus 30 days"
+</IfModule>
+
+ErrorDocument 404 /index.php

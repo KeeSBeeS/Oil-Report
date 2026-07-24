@@ -1,0 +1,37 @@
+# ---------------------------------------------------------------
+# NEVER COMMIT THESE
+# ---------------------------------------------------------------
+app/config.php
+
+# Dependencies
+/vendor/
+composer.lock
+
+# Runtime storage - keep the folders, ignore the contents
+storage/uploads/*
+storage/reports/*
+storage/letterhead/*
+storage/logs/*
+storage/sessions/*
+storage/mpdf-tmp/*
+storage/worker.lock
+!storage/**/.gitkeep
+
+# OS and editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
+*.sublime-*
+
+# Local env
+.env
+.env.*
+*.local
+
+# Backups and dumps
+*.bak
+*.sql.gz
+backup-*.sql
