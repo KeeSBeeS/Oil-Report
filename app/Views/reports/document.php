@@ -75,7 +75,12 @@ $section = static function (array $rows, string $heading) use ($e, $fmt): void {
 <meta charset="utf-8">
 <title>Oil Analysis Report <?= $e($report['report_no'] ?? '') ?></title>
 <style>
+<?php if (!$forPdf): ?>
+    /* Browser Print view only. mPDF/Dompdf get their margins from the engine
+       (see ReportRenderer); an @page margin rule here makes mPDF mis-compute the
+       content height and emit thousands of blank pages. */
     @page { size: A4; margin: 18mm 14mm 20mm; }
+<?php endif; ?>
 
     body {
         font-family: "DejaVu Sans", Arial, Helvetica, sans-serif;

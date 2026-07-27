@@ -84,8 +84,11 @@ final class ReportRenderer
         $mpdf = new \Mpdf\Mpdf([
             'mode'          => 'utf-8',
             'format'        => 'A4',
-            'margin_top'    => 42,
-            'margin_bottom' => 22,
+            // Margins are set here, not via an @page CSS rule: an @page margin
+            // makes this mPDF version mis-compute the usable page height and emit
+            // thousands of blank pages. margin_bottom leaves room for the footer.
+            'margin_top'    => 16,
+            'margin_bottom' => 16,
             'margin_left'   => 14,
             'margin_right'  => 14,
             'tempDir'       => $tmp,
