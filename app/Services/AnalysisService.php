@@ -160,7 +160,8 @@ final class AnalysisService
             'type' => 'object',
             'additionalProperties' => false,
             'required' => ['lab_name','sample_no','sample_date','machine_hours','oil_hours',
-                           'oil_type','oil_changed','elements','fluid_properties','particle_count','notes_from_lab'],
+                           'oil_type','oil_changed','elements','fluid_properties','particle_count',
+                           'notes_from_lab','previous_samples'],
             'properties' => [
                 'lab_name'      => ['type' => ['string','null']],
                 'sample_no'     => ['type' => ['string','null']],

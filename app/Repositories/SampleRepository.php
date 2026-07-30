@@ -123,6 +123,35 @@ final class SampleRepository
         );
     }
 
+    /** Set the sample date from the extracted PDF only if it was left blank at upload. */
+    public function setSampleDateIfEmpty(int $id, string $date): void
+    {
+        Database::execute(
+            'UPDATE samples SET sample_date = ? WHERE id = ? AND sample_date IS NULL',
+            [$date, $id]
+        );
+    }
+
+    /** True when the unit already has a sample recorded for this exact date. */
+    public function existsForAssetDate(int $assetId, string $sampleDate): bool
+    {
+        $row = Database::selectOne(
+            'SELECT id FROM samples WHERE asset_id = ? AND sample_date = ? LIMIT 1',
+            [$assetId, $sampleDate]
+        );
+        return $row !== null;
+    }
+
+    /** Does this unit already have ANY sample? Decides first-upload backfill. */
+    public function countForAsset(int $assetId): int
+    {
+        $row = Database::selectOne(
+            'SELECT COUNT(*) AS n FROM samples WHERE asset_id = ?',
+            [$assetId]
+        );
+        return (int) ($row['n'] ?? 0);
+    }
+
     public function findByHash(string $sha256, int $clientId): ?array
     {
         return Database::selectOne(
