@@ -133,6 +133,70 @@ final class SettingsController
     }
 
     // -----------------------------------------------------------------
+    // Applications (equipment types)
+    // -----------------------------------------------------------------
+
+    public function applications(): void
+    {
+        Auth::requireStaff();
+
+        View::render('admin/applications', [
+            'applications' => (new \App\Repositories\ApplicationRepository())->all(),
+        ], 'Applications');
+    }
+
+    public function saveApplication(): void
+    {
+        Auth::requireStaff();
+        Csrf::verifyOrDie();
+
+        $repo  = new \App\Repositories\ApplicationRepository();
+        $id    = Request::postInt('id');
+        $label = (string) Request::post('label', '');
+        $order = (int) Request::post('sort_order', 100);
+
+        if (trim($label) === '') {
+            Session::flash('error', 'Enter a name for the application.');
+            Response::redirect('/applications');
+        }
+
+        if ($id) {
+            $repo->update($id, $label, $order, isset($_POST['is_active']));
+            AuditService::log('application_updated', 'application', $id, $label);
+            Session::flash('success', 'Application saved.');
+        } else {
+            $code = $repo->create($label, (string) Request::post('code', ''), $order);
+            if ($code === null) {
+                Session::flash('error', 'That application already exists, or the name '
+                    . 'contains no usable characters.');
+                Response::redirect('/applications');
+            }
+            AuditService::log('application_created', 'application', null, $code);
+            Session::flash('success', 'Application "' . $label . '" added. Set its limits under Limits.');
+        }
+
+        Response::redirect('/applications');
+    }
+
+    public function deleteApplication(array $params): void
+    {
+        Auth::requireStaff();
+        Csrf::verifyOrDie();
+
+        $result = (new \App\Repositories\ApplicationRepository())->deleteOrDeactivate((int) $params['id']);
+        AuditService::log('application_' . $result, 'application', (int) $params['id']);
+
+        Session::flash(
+            'success',
+            $result === 'deleted'
+                ? 'Application removed.'
+                : 'That application is in use, so it was deactivated instead of deleted. '
+                  . 'Existing units and reports keep working.'
+        );
+        Response::redirect('/applications');
+    }
+
+    // -----------------------------------------------------------------
     // Audit log
     // -----------------------------------------------------------------
 

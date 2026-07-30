@@ -170,6 +170,56 @@ function handleAnalyse(int $sampleId): void
     $service = new AnalysisService();
     $out     = $service->analyse($sample, $path);
 
+    // ---- 2b. compare against the previous sample for this unit ----
+    // Stored with the report so the view and the PDF both show the movement
+    // without recomputing, and so the comparison is frozen at release time.
+    $comparison = null;
+
+    if (!empty($sample['asset_id'])) {
+        $previous = $samples->previousForAsset(
+            (int) $sample['asset_id'],
+            $sampleId,
+            $sample['sample_date'] ?? null
+        );
+
+        if ($previous !== null) {
+            $prevAnalysis = json_decode((string) $previous['analysis_json'], true);
+            if (is_array($prevAnalysis)) {
+                $deltas = \App\Services\TrendService::compare($out['analysis'], $prevAnalysis);
+                if ($deltas !== []) {
+                    $comparison = [
+                        'source'             => 'previous_report',
+                        'previous_sample_id' => (int) $previous['id'],
+                        'previous_date'      => $previous['sample_date'] ?? null,
+                        'previous_report_no' => $previous['report_no'] ?? null,
+                        'previous_severity'  => $previous['severity'] ?? null,
+                        'deltas'             => $deltas,
+                        'summary'            => \App\Services\TrendService::summarise($deltas),
+                    ];
+                }
+            }
+        }
+    }
+
+    // No earlier report on file? Many lab PDFs already carry previous columns, so
+    // fall back to the newest of those - a first upload can still show movement.
+    if ($comparison === null && !empty($out['analysis']['pdf_history'][0])) {
+        $inPdf  = $out['analysis']['pdf_history'][0];
+        $deltas = \App\Services\TrendService::compare($out['analysis'], $inPdf);
+        if ($deltas !== []) {
+            $comparison = [
+                'source'        => 'same_pdf',
+                'previous_date' => $inPdf['sample_date'] ?? null,
+                'deltas'        => $deltas,
+                'summary'       => \App\Services\TrendService::summarise($deltas),
+            ];
+        }
+    }
+
+    if ($comparison !== null) {
+        $out['analysis']['comparison'] = $comparison;
+    }
+
     $requireReview = getSetting('require_review', '1') === '1';
 
     $reportId = $reports->upsert($sampleId, (int) $sample['client_id'], [

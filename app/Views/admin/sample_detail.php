@@ -9,6 +9,12 @@ $processing = in_array($sample['status'], ['queued','processing','uploaded','ext
         <p class="sub">
             <?= View::e($sample['client_name']) ?>
             &middot; Unit <?= View::e($sample['tag'] ?? 'not linked') ?>
+            <?php if (!empty($sample['asset_id'])): ?>
+                (<a href="/units/<?= (int) $sample['asset_id'] ?>/trend">view trend</a>)
+            <?php endif; ?>
+            <?php if (!empty($sample['component_label'])): ?>
+                &middot; <?= View::e($sample['component_label']) ?>
+            <?php endif; ?>
             &middot; <?= View::e(ElementInfo::applicationLabel((string) ($sample['application'] ?? 'other'))) ?>
         </p>
     </div>

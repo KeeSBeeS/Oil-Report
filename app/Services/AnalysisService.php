@@ -100,6 +100,10 @@ final class AnalysisService
             'recommendations' => $narrative['recommendations'] ?? [],
             'next_sample'     => $narrative['next_sample'] ?? '',
             'data_gaps'       => $evaluated['data_gaps'],
+            'not_tested'      => $evaluated['not_tested'] ?? [],
+            // Older columns read out of the same lab PDF. Used for comparison when
+            // this is the first sample we hold for the unit.
+            'pdf_history'     => $this->normaliseHistory($extraction['previous_samples'] ?? []),
         ];
 
         return [
@@ -129,10 +133,19 @@ final class AnalysisService
         - Report a value ONLY if it appears explicitly in the report. Never infer,
           estimate, calculate or remember a value.
         - Many lab reports present results as tables or trend charts with several
-          historical samples in columns. Transcribe ONLY the most recent sample -
-          the newest column, i.e. the latest sample date. Ignore older columns.
-        - If a parameter is not present, omit it entirely. Do not guess and do not
-          output zero as a stand-in for missing.
+          sample dates side by side. Transcribe the MOST RECENT sample (the newest
+          date) into the main fields. Put each older column into previous_samples,
+          one entry per date, newest first. If the report shows only one sample,
+          return previous_samples as an empty array.
+        - Match each column to its date carefully. A value read from the wrong
+          column is worse than no value: if you cannot tell which date a column
+          belongs to, omit that column entirely.
+        - NEVER output 0 for a parameter that was not measured. Zero is a real
+          measured result and means "none detected". If a cell is blank, dashed,
+          "n/a", "-", "not tested" or otherwise absent, either omit that parameter
+          entirely or set its value to null. Confusing "not tested" with 0 would
+          make a badly worn oil look perfect, so this rule is absolute.
+        - If a parameter is not present, omit it entirely. Do not guess.
         - Do NOT judge whether a value is good or bad. Do NOT add commentary.
         - Preserve the units exactly as printed. If a unit is absent, set unit to null.
         - Element symbols must use standard notation: Fe, Cu, Pb, Cr, Al, Sn, Ni, Ag,
@@ -164,7 +177,9 @@ final class AnalysisService
                         'required' => ['symbol','value','unit'],
                         'properties' => [
                             'symbol' => ['type' => 'string'],
-                            'value'  => ['type' => 'number'],
+                            // Nullable on purpose: a blank/dashed cell must come back as
+                            // null, never as 0. Zero is a real measurement.
+                            'value'  => ['type' => ['number','null']],
                             'unit'   => ['type' => ['string','null']],
                         ],
                     ],
@@ -182,7 +197,9 @@ final class AnalysisService
                                     . 'soot_pct, fuel_dilution_pct, oxidation, nitration, sulphation, '
                                     . 'flash_point, bdv_kv, ift_mn_m, rpvot_pct, glycol_pct',
                             ],
-                            'value' => ['type' => 'number'],
+                            // Nullable: a parameter the lab did not test must be null,
+                            // never 0 (0 would read as a perfect result).
+                            'value' => ['type' => ['number','null']],
                             'unit'  => ['type' => ['string','null']],
                         ],
                     ],
@@ -199,6 +216,45 @@ final class AnalysisService
                     ],
                 ],
                 'notes_from_lab' => ['type' => ['string','null']],
+
+                // Lab reports routinely show several sample dates side by side.
+                // The newest is transcribed above; the older columns are captured
+                // here so a first upload can still be trended and compared.
+                'previous_samples' => [
+                    'type'  => 'array',
+                    'items' => [
+                        'type' => 'object',
+                        'additionalProperties' => false,
+                        'required' => ['sample_date','elements','fluid_properties'],
+                        'properties' => [
+                            'sample_date' => ['type' => ['string','null']],
+                            'elements' => [
+                                'type'  => 'array',
+                                'items' => [
+                                    'type' => 'object',
+                                    'additionalProperties' => false,
+                                    'required' => ['symbol','value'],
+                                    'properties' => [
+                                        'symbol' => ['type' => 'string'],
+                                        'value'  => ['type' => ['number','null']],
+                                    ],
+                                ],
+                            ],
+                            'fluid_properties' => [
+                                'type'  => 'array',
+                                'items' => [
+                                    'type' => 'object',
+                                    'additionalProperties' => false,
+                                    'required' => ['parameter','value'],
+                                    'properties' => [
+                                        'parameter' => ['type' => 'string'],
+                                        'value'     => ['type' => ['number','null']],
+                                    ],
+                                ],
+                            ],
+                        ],
+                    ],
+                ],
             ],
         ];
 
@@ -310,15 +366,28 @@ final class AnalysisService
         $additives     = [];
         $fluidProps    = [];
         $dataGaps      = [];
+        $notTested     = [];   // reported blank by the lab - never treated as 0
 
         $worst = 'normal';
 
         // ---- elements ----
         foreach (($extraction['elements'] ?? []) as $el) {
-            if (!isset($el['symbol'], $el['value'])) {
+            if (!isset($el['symbol']) || trim((string) $el['symbol']) === '') {
                 continue;
             }
             $symbol = trim((string) $el['symbol']);
+
+            // A missing value is NOT zero. Record it as not tested and move on,
+            // so an incomplete report can never present as a healthy oil.
+            if (!array_key_exists('value', $el) || $el['value'] === null || $el['value'] === '') {
+                $notTested[] = ElementInfo::name($symbol) . ' (' . $symbol . ')';
+                continue;
+            }
+            if (!is_numeric($el['value'])) {
+                $notTested[] = ElementInfo::name($symbol) . ' (' . $symbol . ')';
+                continue;
+            }
+
             $value  = (float) $el['value'];
             $limit  = $limitSet[$symbol] ?? null;
 
@@ -355,10 +424,18 @@ final class AnalysisService
 
         // ---- fluid properties ----
         foreach (($extraction['fluid_properties'] ?? []) as $fp) {
-            if (!isset($fp['parameter'], $fp['value'])) {
+            if (!isset($fp['parameter']) || trim((string) $fp['parameter']) === '') {
                 continue;
             }
             $param = trim((string) $fp['parameter']);
+
+            // Same rule as elements: absent means not tested, not zero.
+            if (!array_key_exists('value', $fp) || $fp['value'] === null || $fp['value'] === ''
+                || !is_numeric($fp['value'])) {
+                $notTested[] = ElementInfo::propertyName($param);
+                continue;
+            }
+
             $value = (float) $fp['value'];
             $limit = $limitSet[$param] ?? null;
 
@@ -413,8 +490,31 @@ final class AnalysisService
             $dataGaps[] = 'The asset application is not set, so generic limits were used. '
                         . 'Assign the correct application for accurate limits.';
         }
+        if ($notTested !== []) {
+            $notTested = array_values(array_unique($notTested));
+            $dataGaps[] = 'The laboratory reported no result for: '
+                . implode(', ', array_slice($notTested, 0, 25))
+                . (count($notTested) > 25 ? ', and others' : '')
+                . '. These were left out of the assessment - they are NOT zero, and the '
+                . 'condition rating below cannot account for them.';
+        }
 
-        $reason = $this->severityReason($worst, array_merge($wearMetals, $contamination, $fluidProps));
+        // If nothing measurable came back, the oil must NOT be rated clean. An
+        // absence of results is not evidence of good condition, so refuse to
+        // report 'normal' and force a review instead.
+        $evaluatedCount = count($wearMetals) + count($contamination)
+                        + count($fluidProps) + count($additives);
+        $insufficient   = ($evaluatedCount === 0);
+
+        if ($insufficient && $worst === 'normal') {
+            $worst = 'monitor';
+        }
+
+        $reason = $this->severityReason(
+            $worst,
+            array_merge($wearMetals, $contamination, $fluidProps),
+            $insufficient
+        );
 
         return [
             'sample_meta' => [
@@ -435,6 +535,7 @@ final class AnalysisService
             'severity'         => $worst,
             'severity_reason'  => $reason,
             'data_gaps'        => array_values(array_unique($dataGaps)),
+            'not_tested'       => array_values(array_unique($notTested)),
         ];
     }
 
@@ -495,12 +596,83 @@ final class AnalysisService
         return $rank[$candidate] > $rank[$current] ? $candidate : $current;
     }
 
-    private function severityReason(string $severity, array $rows): string
+    /**
+     * Shape the older columns from the lab PDF like an analysis, so TrendService
+     * can compare against them. These are historical readings used only to show
+     * movement - they are not re-judged against limits.
+     *
+     * @param array $raw previous_samples from the extraction
+     * @return array<int,array<string,mixed>>
+     */
+    private function normaliseHistory(array $raw): array
     {
+        $out = [];
+
+        foreach ($raw as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+
+            $wear = [];
+            foreach (($entry['elements'] ?? []) as $el) {
+                if (!isset($el['symbol']) || !isset($el['value']) || !is_numeric($el['value'])) {
+                    continue;   // blank stays blank, never 0
+                }
+                $sym    = trim((string) $el['symbol']);
+                $wear[] = [
+                    'parameter' => $sym,
+                    'label'     => ElementInfo::name($sym),
+                    'value'     => (float) $el['value'],
+                    'unit'      => 'ppm',
+                    'status'    => 'ok',
+                ];
+            }
+
+            $fluid = [];
+            foreach (($entry['fluid_properties'] ?? []) as $fp) {
+                if (!isset($fp['parameter']) || !isset($fp['value']) || !is_numeric($fp['value'])) {
+                    continue;
+                }
+                $p       = trim((string) $fp['parameter']);
+                $fluid[] = [
+                    'parameter' => $p,
+                    'label'     => ElementInfo::propertyName($p),
+                    'value'     => (float) $fp['value'],
+                    'unit'      => '',
+                    'status'    => 'ok',
+                ];
+            }
+
+            if ($wear === [] && $fluid === []) {
+                continue;
+            }
+
+            $out[] = [
+                'sample_date'      => $entry['sample_date'] ?? null,
+                'wear_metals'      => $wear,
+                'fluid_properties' => $fluid,
+                'contamination'    => [],
+                'additives'        => [],
+            ];
+        }
+
+        return $out;
+    }
+
+    private function severityReason(string $severity, array $rows, bool $insufficient = false): string
+    {
+        if ($insufficient) {
+            return 'No measurable results could be read from this report, so the oil\'s '
+                 . 'condition could NOT be assessed. This is not a clean result: it means '
+                 . 'there is no data. Check the source PDF and re-run the analysis, or '
+                 . 'capture the results manually before releasing this report.';
+        }
+
         $flagged = array_filter($rows, static fn(array $r): bool => in_array($r['status'], ['caution','critical'], true));
 
         if ($severity === 'normal' || $flagged === []) {
-            return 'All measured parameters are within the configured limits for this application.';
+            return 'All measured parameters are within the configured limits for this application. '
+                 . 'This covers only the parameters the laboratory actually reported.';
         }
 
         $names = array_map(
@@ -535,6 +707,9 @@ final class AnalysisService
           'normal', do not write an alarming summary.
         - Only discuss parameters that appear in the data given to you.
         - Do not invent values, limits, trends or history that are not provided.
+        - Anything listed under not_tested was NOT measured. Never describe it as
+          zero, normal, low or acceptable. If not_tested is non-empty, say plainly
+          that the assessment is limited to the parameters actually reported.
         - Where a wear metal is flagged, explain the likely component source for
           this application, and state it as a possibility, not a diagnosis.
         - Recommendations must be specific and actionable for a maintenance planner
@@ -606,6 +781,7 @@ final class AnalysisService
             'additives'        => $evaluated['additives'],
             'particle_count'   => $evaluated['particle_count'],
             'data_gaps'        => $evaluated['data_gaps'],
+            'not_tested'       => $evaluated['not_tested'] ?? [],
         ];
 
         $response = $this->ai->chat([

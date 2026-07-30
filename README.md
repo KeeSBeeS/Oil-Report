@@ -224,3 +224,42 @@ Oil analysis indicates trends and probable conditions. It does not replace physi
 inspection, and no single sample should be the sole basis for a major maintenance
 decision. The review step exists for a reason — **keep "Require analyst review" enabled**
 so a qualified person checks the numbers against the source PDF before a client sees them.
+
+---
+
+## Upgrading an existing install (migration 002)
+
+Run **`database/migration-002.sql`** once in phpMyAdmin. It is safe to re-run.
+It adds the `applications` table, per-sample `application` / `component_label`
+columns, and the ISO-Reliability Partners company details used on the report.
+
+New in this revision:
+
+- **Units tab fixed.** The Units screen lived at `/assets`, which collided with
+  the real `public_html/assets/` folder, so Apache served the directory instead
+  of the app and the tab 404'd. Units now live at `/units`.
+- **Applications are editable data.** Settings -> Applications adds, renames,
+  reorders and hides equipment types. One in use is deactivated, never deleted,
+  so old reports keep resolving their labels. New applications need their own
+  rows under Limits.
+- **Application is chosen per sample** at upload (one lab PDF often covers a
+  gearbox, a trunnion and a motor bearing) and can be **corrected during review**.
+  Ticking "re-apply the limits" recomputes every flag and the severity
+  deterministically - no extra model call, no extra cost.
+- **Missing results are never treated as zero.** A blank, dashed or `n/a` cell is
+  recorded as *not tested*, listed on the report, and excluded from the rating.
+  If nothing measurable comes back the report is rated `monitor`, never `normal`,
+  because an absence of data is not evidence of a healthy oil.
+- **Comparison with the previous sample.** Each report shows previous vs current
+  per parameter with the change, the percentage and the direction, and flags
+  anything that crossed into a worse band. Direction is judged per parameter:
+  a falling TBN is a deterioration, a falling wear metal is an improvement.
+  Where no earlier report exists, the previous columns inside the lab PDF are
+  used instead.
+- **Per-unit trending** at Units -> Trend: every analysed sample in date order,
+  with first-to-last movement per parameter. A dash means the lab did not report
+  that parameter for that sample - it is not zero. Movement within +/-5% is
+  treated as stable rather than a trend.
+- **Simpler upload form.** Machine hours, oil hours and "oil was changed" are
+  gone; the sample date is read from the PDF, with optional overrides tucked
+  behind a collapsed section.

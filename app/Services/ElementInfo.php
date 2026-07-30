@@ -124,33 +124,24 @@ final class ElementInfo
             ?? null;
     }
 
-    /** Human label for an application enum value. */
+    /** Human label for an application code, including custom ones. */
     public static function applicationLabel(string $application): string
     {
-        return match ($application) {
-            'diesel_engine' => 'Diesel Engine',
-            'gas_engine'    => 'Gas Engine',
-            'hydraulic'     => 'Hydraulic System',
-            'gearbox'       => 'Gearbox',
-            'compressor'    => 'Compressor',
-            'turbine'       => 'Turbine',
-            'transformer'   => 'Transformer',
-            default         => 'Other',
-        };
+        if ($application === '') {
+            return 'Other';
+        }
+        return (new \App\Repositories\ApplicationRepository())->label($application);
     }
 
-    /** @return array<string,string> */
+    /**
+     * Applications now live in the `applications` table so they can be added
+     * from Settings. The repository falls back to the built-in list when the
+     * table has not been migrated yet.
+     *
+     * @return array<string,string> code => label
+     */
     public static function applications(): array
     {
-        return [
-            'diesel_engine' => 'Diesel Engine',
-            'gas_engine'    => 'Gas Engine',
-            'hydraulic'     => 'Hydraulic System',
-            'gearbox'       => 'Gearbox',
-            'compressor'    => 'Compressor',
-            'turbine'       => 'Turbine',
-            'transformer'   => 'Transformer',
-            'other'         => 'Other',
-        ];
+        return (new \App\Repositories\ApplicationRepository())->map(true);
     }
 }

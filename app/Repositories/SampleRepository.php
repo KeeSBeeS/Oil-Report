@@ -11,20 +11,25 @@ final class SampleRepository
     {
         return Database::insert(
             'INSERT INTO samples
-                (client_id, asset_id, uploaded_by, lab_name, lab_sample_no, sample_date,
-                 received_date, machine_hours, oil_hours, oil_changed,
+                (client_id, asset_id, application, component_label, uploaded_by,
+                 lab_name, lab_sample_no, sample_date, received_date,
+                 machine_hours, oil_hours, oil_changed,
                  original_name, stored_name, file_size, file_sha256, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 (int) $d['client_id'],
                 $d['asset_id'] ?: null,
+                // NULL means "inherit the unit's application".
+                ($d['application'] ?? '') !== '' ? (string) $d['application'] : null,
+                ($d['component_label'] ?? '') !== '' ? (string) $d['component_label'] : null,
                 $d['uploaded_by'] ?: null,
                 $d['lab_name'] ?: null,
                 $d['lab_sample_no'] ?: null,
                 $d['sample_date'] ?: null,
                 $d['received_date'] ?: null,
-                $d['machine_hours'] !== '' ? (int) $d['machine_hours'] : null,
-                $d['oil_hours'] !== '' ? (int) $d['oil_hours'] : null,
+                // These are optional now: the lab PDF is the source of truth.
+                ($d['machine_hours'] ?? '') !== '' ? (int) $d['machine_hours'] : null,
+                ($d['oil_hours'] ?? '') !== '' ? (int) $d['oil_hours'] : null,
                 (int) ($d['oil_changed'] ?? 0),
                 $d['original_name'],
                 $d['stored_name'],
@@ -37,7 +42,9 @@ final class SampleRepository
 
     public function find(int $id, ?int $scope): ?array
     {
-        $sql = 'SELECT s.*, a.tag, a.application, a.component_type, a.oil_type, a.oil_grade,
+        $sql = 'SELECT s.*, a.tag, a.component_type, a.oil_type, a.oil_grade,
+                       a.application AS unit_application,
+                       COALESCE(NULLIF(s.application, ""), a.application, "other") AS application,
                        a.manufacturer, a.model, c.name AS client_name
                   FROM samples s
              LEFT JOIN assets  a ON a.id = s.asset_id
@@ -55,7 +62,9 @@ final class SampleRepository
     public function findForWorker(int $id): ?array
     {
         return Database::selectOne(
-            'SELECT s.*, a.tag, a.application, a.component_type, a.oil_type, a.oil_grade,
+            'SELECT s.*, a.tag, a.component_type, a.oil_type, a.oil_grade,
+                       a.application AS unit_application,
+                       COALESCE(NULLIF(s.application, ""), a.application, "other") AS application,
                     a.manufacturer, a.model, c.name AS client_name
                FROM samples s
           LEFT JOIN assets  a ON a.id = s.asset_id
@@ -126,6 +135,66 @@ final class SampleRepository
     public function delete(int $id): void
     {
         Database::execute('DELETE FROM samples WHERE id = ?', [$id]);
+    }
+
+    /**
+     * Correct the application for one sample (used on the review screen when the
+     * wrong application was picked at upload). NULL restores "inherit the unit".
+     */
+    public function setApplication(int $id, ?string $application): void
+    {
+        Database::execute(
+            'UPDATE samples SET application = ? WHERE id = ?',
+            [$application !== null && $application !== '' ? $application : null, $id]
+        );
+    }
+
+    /**
+     * The sample immediately before this one for the same unit, used to show
+     * "current vs previous". Ordered by sample date, falling back to upload
+     * order when a lab report carries no date.
+     */
+    public function previousForAsset(int $assetId, int $excludeSampleId, ?string $sampleDate): ?array
+    {
+        return Database::selectOne(
+            'SELECT s.id, s.sample_date, s.created_at, s.component_label,
+                    r.analysis_json, r.severity, r.report_no
+               FROM samples s
+               JOIN reports r ON r.sample_id = s.id
+              WHERE s.asset_id = ?
+                AND s.id <> ?
+                AND (
+                      (? IS NOT NULL AND s.sample_date IS NOT NULL AND s.sample_date < ?)
+                   OR (? IS NULL AND s.id < ?)
+                )
+           ORDER BY s.sample_date IS NULL, s.sample_date DESC, s.id DESC
+              LIMIT 1',
+            [$assetId, $excludeSampleId, $sampleDate, $sampleDate, $sampleDate, $excludeSampleId]
+        );
+    }
+
+    /**
+     * Every analysed sample for a unit, oldest first - the data behind the trend
+     * view. Scope is applied so a client user only ever sees released reports.
+     */
+    public function historyForAsset(int $assetId, ?int $scope): array
+    {
+        $sql = 'SELECT s.id, s.sample_date, s.created_at, s.component_label,
+                       r.analysis_json, r.severity, r.report_no, r.status AS report_status
+                  FROM samples s
+                  JOIN reports r ON r.sample_id = s.id
+                 WHERE s.asset_id = ?';
+        $params = [$assetId];
+
+        if ($scope !== null) {
+            $sql .= ' AND s.client_id = ? AND r.status = \'released\'';
+            $params[] = $scope;
+        }
+
+        return Database::select(
+            $sql . ' ORDER BY s.sample_date IS NULL, s.sample_date ASC, s.id ASC LIMIT 60',
+            $params
+        );
     }
 
     public function countByStatus(?int $scope): array

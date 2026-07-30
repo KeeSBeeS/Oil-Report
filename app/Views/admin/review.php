@@ -117,6 +117,34 @@ foreach (['wear_metals', 'contamination', 'fluid_properties'] as $group) {
     <?= Csrf::field() ?>
 
     <div class="card">
+        <div class="card-head"><h2>Application</h2></div>
+        <div class="card-body">
+            <div class="field" style="max-width:360px;">
+                <label for="application">Application used for the limits</label>
+                <select id="application" name="application">
+                    <?php
+                    $currentApp = (string) ($analysis['application'] ?? $report['application'] ?? 'other');
+                    foreach (($applications ?? []) as $code => $label): ?>
+                        <option value="<?= $e($code) ?>" <?= $currentApp === $code ? 'selected' : '' ?>>
+                            <?= $e($label) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+                <p class="hint">
+                    If the wrong application was chosen at upload, correct it here and tick the box
+                    below before releasing. The measured values do not change &mdash; only the
+                    limits they are judged against &mdash; so this costs no extra analysis.
+                </p>
+                <label class="checkbox">
+                    <input type="checkbox" name="reevaluate" value="1">
+                    <span><strong>Re-apply the limits</strong> for the selected application and
+                          recalculate every status flag and the severity</span>
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
         <div class="card-head"><h2>Overall condition</h2></div>
         <div class="card-body">
             <div class="field" style="max-width:280px;">

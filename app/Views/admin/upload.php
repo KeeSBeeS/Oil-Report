@@ -38,6 +38,33 @@
                 </div>
             </div>
 
+            <div class="grid-2">
+                <div class="field">
+                    <label for="application">Application for this sample</label>
+                    <select id="application" name="application">
+                        <option value="">Use the unit's application</option>
+                        <?php foreach (($applications ?? []) as $code => $label): ?>
+                            <option value="<?= View::e($code) ?>"><?= View::e($label) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <p class="hint">
+                        This selects the limit set the results are judged against. One lab report
+                        often covers several components &mdash; upload each as its own sample and
+                        set the application here. It can still be corrected during review.
+                    </p>
+                </div>
+
+                <div class="field">
+                    <label for="component_label">Component label <span class="dim">(optional)</span></label>
+                    <input type="text" id="component_label" name="component_label"
+                           placeholder="e.g. Mill 2 Gearbox">
+                    <p class="hint">
+                        Useful when one PDF covers several components on the same unit, so each
+                        report is identifiable.
+                    </p>
+                </div>
+            </div>
+
             <div class="field">
                 <label for="pdf">Laboratory report (PDF)</label>
                 <input type="file" id="pdf" name="pdf" accept="application/pdf,.pdf" required>
@@ -58,34 +85,25 @@
                 </div>
             </div>
 
-            <div class="grid-2">
-                <div class="field">
-                    <label for="sample_date">Sampled on</label>
-                    <input type="date" id="sample_date" name="sample_date">
+            <details class="field">
+                <summary class="hint" style="cursor:pointer;">
+                    Optional dates &mdash; only if the report does not carry them
+                </summary>
+                <p class="hint">
+                    The sample date is read from the laboratory PDF, so you normally leave these
+                    blank. Fill them in only when the report has no date on it.
+                </p>
+                <div class="grid-2">
+                    <div class="field">
+                        <label for="sample_date">Sampled on</label>
+                        <input type="date" id="sample_date" name="sample_date">
+                    </div>
+                    <div class="field">
+                        <label for="received_date">Received on</label>
+                        <input type="date" id="received_date" name="received_date">
+                    </div>
                 </div>
-                <div class="field">
-                    <label for="received_date">Received on</label>
-                    <input type="date" id="received_date" name="received_date">
-                </div>
-            </div>
-
-            <div class="grid-3">
-                <div class="field">
-                    <label for="machine_hours">Machine hours</label>
-                    <input type="number" id="machine_hours" name="machine_hours" min="0" step="1">
-                </div>
-                <div class="field">
-                    <label for="oil_hours">Oil hours</label>
-                    <input type="number" id="oil_hours" name="oil_hours" min="0" step="1">
-                </div>
-                <div class="field">
-                    <label>&nbsp;</label>
-                    <label class="checkbox">
-                        <input type="checkbox" name="oil_changed" value="1">
-                        <span>Oil was changed at this sample</span>
-                    </label>
-                </div>
-            </div>
+            </details>
 
             <div class="form-actions">
                 <button type="submit" class="btn btn-accent">Upload and analyse</button>

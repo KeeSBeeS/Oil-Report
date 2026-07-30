@@ -42,7 +42,10 @@ final class ReportRepository
     {
         $sql = 'SELECT r.*, s.sample_date, s.machine_hours, s.oil_hours, s.lab_name,
                        s.lab_sample_no, s.original_name, s.stored_name,
-                       a.tag, a.application, a.component_type, a.oil_type, a.oil_grade,
+                       s.asset_id, s.component_label,
+                       a.application AS unit_application,
+                       COALESCE(NULLIF(s.application, \'\'), a.application, \'other\') AS application,
+                       a.tag, a.component_type, a.oil_type, a.oil_grade,
                        a.manufacturer, a.model,
                        c.name AS client_name, c.letterhead_path, c.logo_path,
                        u.full_name AS reviewer_name

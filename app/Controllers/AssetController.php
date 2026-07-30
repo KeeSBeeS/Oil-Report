@@ -28,6 +28,31 @@ final class AssetController
         ], 'Units');
     }
 
+    /**
+     * Trend view for one unit: every analysed sample in date order, so
+     * improvement or degradation is visible across samples rather than one
+     * report at a time.
+     */
+    public function trend(array $params): void
+    {
+        Auth::requireLogin();
+
+        $scope = Auth::clientScope();
+        $asset = (new AssetRepository())->find($params['id'], $scope);
+        if ($asset === null) {
+            Response::abort(404, 'That unit does not exist, or you do not have access to it.');
+        }
+
+        $history = (new \App\Repositories\SampleRepository())
+            ->historyForAsset((int) $asset['id'], $scope);
+
+        View::render('admin/trend', [
+            'asset'   => $asset,
+            'history' => $history,
+            'trend'   => \App\Services\TrendService::series($history),
+        ], 'Trend - ' . $asset['tag']);
+    }
+
     public function create(): void
     {
         Auth::requireStaff();
@@ -46,14 +71,14 @@ final class AssetController
 
         $data = $this->formData();
         if ($data === null) {
-            Response::redirect('/assets/new');
+            Response::redirect('/units/new');
         }
 
         $id = (new AssetRepository())->create($data);
         AuditService::log('asset_created', 'asset', $id, $data['tag']);
 
         Session::flash('success', 'Unit added.');
-        Response::redirect('/assets');
+        Response::redirect('/units');
     }
 
     public function edit(array $params): void
@@ -86,14 +111,14 @@ final class AssetController
 
         $data = $this->formData();
         if ($data === null) {
-            Response::redirect('/assets/' . (int) $asset['id'] . '/edit');
+            Response::redirect('/units/' . (int) $asset['id'] . '/edit');
         }
 
         $repo->update((int) $asset['id'], $data);
         AuditService::log('asset_updated', 'asset', (int) $asset['id']);
 
         Session::flash('success', 'Unit saved.');
-        Response::redirect('/assets');
+        Response::redirect('/units');
     }
 
     public function delete(array $params): void
@@ -111,7 +136,7 @@ final class AssetController
         AuditService::log('asset_deleted', 'asset', (int) $asset['id']);
 
         Session::flash('success', 'Unit deleted.');
-        Response::redirect('/assets');
+        Response::redirect('/units');
     }
 
     private function formData(): ?array

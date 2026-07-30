@@ -15,6 +15,7 @@ use App\Repositories\AssetRepository;
 use App\Repositories\ClientRepository;
 use App\Repositories\SampleRepository;
 use App\Services\AuditService;
+use App\Services\ElementInfo;
 use App\Services\JobQueue;
 use App\Services\UploadService;
 use RuntimeException;
@@ -44,8 +45,9 @@ final class SampleController
         Auth::requireStaff();
 
         View::render('admin/upload', [
-            'clients' => (new ClientRepository())->all(true),
-            'assets'  => (new AssetRepository())->forClient(null, null),
+            'clients'      => (new ClientRepository())->all(true),
+            'assets'       => (new AssetRepository())->forClient(null, null),
+            'applications' => ElementInfo::applications(),
         ], 'Upload a sample');
     }
 
@@ -90,17 +92,26 @@ final class SampleController
         // Warn on an exact duplicate but still allow it - resubmission is legitimate.
         $duplicate = $samples->findByHash($stored['sha256'], $clientId);
 
+        // Application for THIS sample. One lab PDF can cover several components
+        // (gearbox, trunnion, motor bearing), so it is recorded per sample and
+        // falls back to the unit's own application when left blank.
+        $application = (string) Request::post('application', '');
+        if ($application !== '' && !array_key_exists($application, ElementInfo::applications())) {
+            $application = '';
+        }
+
         $sampleId = $samples->create([
-            'client_id'     => $clientId,
-            'asset_id'      => $assetId,
-            'uploaded_by'   => $userId,
-            'lab_name'      => Request::post('lab_name'),
-            'lab_sample_no' => Request::post('lab_sample_no'),
-            'sample_date'   => Request::post('sample_date') ?: null,
-            'received_date' => Request::post('received_date') ?: null,
-            'machine_hours' => (string) Request::post('machine_hours', ''),
-            'oil_hours'     => (string) Request::post('oil_hours', ''),
-            'oil_changed'   => isset($_POST['oil_changed']) ? 1 : 0,
+            'client_id'       => $clientId,
+            'asset_id'        => $assetId,
+            'application'     => $application,
+            'component_label' => (string) Request::post('component_label', ''),
+            'uploaded_by'     => $userId,
+            'lab_name'        => Request::post('lab_name'),
+            'lab_sample_no'   => Request::post('lab_sample_no'),
+            // Sample date is read from the lab PDF during analysis; this optional
+            // field only pre-fills it when the operator already knows it.
+            'sample_date'     => Request::post('sample_date') ?: null,
+            'received_date'   => Request::post('received_date') ?: null,
             'original_name' => $stored['original_name'],
             'stored_name'   => $stored['stored_name'],
             'file_size'     => $stored['size'],

@@ -80,12 +80,13 @@ $router->post('/clients/{id}',        [ClientController::class, 'update']);
 $router->post('/clients/{id}/delete', [ClientController::class, 'delete']);
 
 // Assets (units)
-$router->get('/assets',              [AssetController::class, 'index']);
-$router->get('/assets/new',          [AssetController::class, 'create']);
-$router->post('/assets',             [AssetController::class, 'store']);
-$router->get('/assets/{id}/edit',    [AssetController::class, 'edit']);
-$router->post('/assets/{id}',        [AssetController::class, 'update']);
-$router->post('/assets/{id}/delete', [AssetController::class, 'delete']);
+$router->get('/units',              [AssetController::class, 'index']);
+$router->get('/units/new',          [AssetController::class, 'create']);
+$router->post('/units',             [AssetController::class, 'store']);
+$router->get('/units/{id}/edit',    [AssetController::class, 'edit']);
+$router->get('/units/{id}/trend',   [AssetController::class, 'trend']);
+$router->post('/units/{id}',        [AssetController::class, 'update']);
+$router->post('/units/{id}/delete', [AssetController::class, 'delete']);
 
 // Users
 $router->get('/users',              [UserController::class, 'index']);
@@ -101,6 +102,11 @@ $router->post('/settings',           [SettingsController::class, 'save']);
 $router->get('/limits',              [SettingsController::class, 'limits']);
 $router->post('/limits',             [SettingsController::class, 'saveLimit']);
 $router->post('/limits/{id}/delete', [SettingsController::class, 'deleteLimit']);
+
+// Applications (equipment types)
+$router->get('/applications',              [SettingsController::class, 'applications']);
+$router->post('/applications/save',        [SettingsController::class, 'saveApplication']);
+$router->post('/applications/{id}/delete', [SettingsController::class, 'deleteApplication']);
 $router->get('/audit',               [SettingsController::class, 'audit']);
 
 // ---------------------------------------------------------------------

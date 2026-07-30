@@ -1,7 +1,7 @@
 <?php use App\Core\View; use App\Core\Csrf;
 /** @var ?array $asset @var array $clients @var array $applications @var array $history */
 $isNew  = $asset === null;
-$action = $isNew ? '/assets' : '/assets/' . (int) $asset['id'];
+$action = $isNew ? '/units' : '/units/' . (int) $asset['id'];
 $history = $history ?? [];
 ?>
 
@@ -10,7 +10,7 @@ $history = $history ?? [];
         <h1><?= $isNew ? 'Add a unit' : View::e($asset['tag']) ?></h1>
         <p class="sub">The application determines which condemning limits are applied to its samples.</p>
     </div>
-    <div class="page-actions"><a href="/assets" class="btn">Back to units</a></div>
+    <div class="page-actions"><a href="/units" class="btn">Back to units</a></div>
 </div>
 
 <div class="card" style="max-width:760px;">
@@ -110,7 +110,7 @@ $history = $history ?? [];
 
             <div class="form-actions">
                 <button type="submit" class="btn btn-primary"><?= $isNew ? 'Add unit' : 'Save changes' ?></button>
-                <a href="/assets" class="btn">Cancel</a>
+                <a href="/units" class="btn">Cancel</a>
             </div>
         </form>
     </div>

@@ -213,6 +213,35 @@ $section = static function (array $rows, string $heading) use ($e, $fmt): void {
     .chip--critical { color: #b23124; border-color: #eec4bf; background: #fbecea; }
     .chip--no_limit { color: #7d8b9a; border-color: #d5dce4; background: #f6f8fa; }
 
+    /* ---------- comparison with previous sample ---------- */
+    .cmp { width: 100%; border: 0.8pt solid #c9d1d9; padding: 2.5mm 3mm; margin-bottom: 3mm; }
+    .cmp .label {
+        font-size: 6.8pt; text-transform: uppercase; letter-spacing: 0.6pt;
+        font-weight: bold; color: #5b6b7c;
+    }
+    .cmp .cmpv { font-size: 10.5pt; font-weight: bold; }
+    .cmp--degrading { border-color: #eec4bf; background: #fbecea; }
+    .cmp--degrading .cmpv { color: #b23124; }
+    .cmp--improving { border-color: #c3e2cf; background: #eaf5ee; }
+    .cmp--improving .cmpv { color: #2f7d4f; }
+    .cmp--stable    { border-color: #c9d1d9; background: #f6f8fa; }
+
+    .d-bad  { color: #b23124; font-weight: bold; }
+    .d-good { color: #2f7d4f; font-weight: bold; }
+    .d-flat { color: #7d8b9a; }
+
+    .crossed {
+        font-size: 8pt; color: #b23124;
+        border-left: 2pt solid #b23124; padding: 1.5mm 0 1.5mm 3mm; margin: 0 0 3mm;
+    }
+
+    .warnbox {
+        width: 100%; border: 0.8pt solid #ecd6a5; background: #fdf3e0;
+        padding: 2.5mm 3mm; margin: 4mm 0; font-size: 8pt;
+    }
+
+    .tiny { font-size: 6.8pt; }
+
     /* ---------- narrative ---------- */
     .summary {
         border-left: 2pt solid #c8791a;
@@ -299,15 +328,29 @@ $section = static function (array $rows, string $heading) use ($e, $fmt): void {
         <td class="logo" width="55%">
             <?php if ($logo): ?>
                 <img src="<?= $e($logo) ?>" alt="">
-            <?php else: ?>
-                <div class="company-name"><?= $e($settings['company_name'] ?? 'Oil Analysis Services') ?></div>
-                <div class="company-line">
-                    <?= $e($settings['company_email'] ?? '') ?>
-                    <?php if (!empty($settings['company_phone'])): ?>
-                        &nbsp;&middot;&nbsp;<?= $e($settings['company_phone']) ?>
-                    <?php endif; ?>
-                </div>
             <?php endif; ?>
+            <div class="company-name"><?= $e($settings['company_name'] ?? 'Oil Analysis Services') ?></div>
+            <div class="company-line">
+                <?php
+                $addr = array_filter([
+                    $settings['company_address1'] ?? '',
+                    $settings['company_address2'] ?? '',
+                    $settings['company_address3'] ?? '',
+                ], static fn($l): bool => trim((string) $l) !== '');
+                ?>
+                <?php foreach ($addr as $line): ?>
+                    <?= $e($line) ?><br>
+                <?php endforeach; ?>
+                <?php
+                $contact = array_filter([
+                    $settings['company_phone']   ?? '',
+                    $settings['company_phone2']  ?? '',
+                    $settings['company_email']   ?? '',
+                    $settings['company_website'] ?? '',
+                ], static fn($l): bool => trim((string) $l) !== '');
+                ?>
+                <?= $e(implode('  ·  ', $contact)) ?>
+            </div>
         </td>
         <td align="right" width="45%">
             <div class="doc-title">Used Oil Analysis Report</div>
@@ -377,6 +420,106 @@ $section = static function (array $rows, string $heading) use ($e, $fmt): void {
     <p style="font-size:7.5pt;color:#5b6b7c;margin:0 0 3mm;">
         <?= $e($analysis['severity_reason']) ?>
     </p>
+<?php endif; ?>
+
+<!-- ================= comparison with the previous sample ================= -->
+<?php if (!empty($analysis['comparison']['deltas'])):
+    $cmp  = $analysis['comparison'];
+    $sum  = $cmp['summary'] ?? [];
+    $vKey = (string) ($sum['verdict'] ?? 'stable');
+    $vCopy = [
+        'degrading' => 'Condition is moving in the wrong direction since the previous sample.',
+        'improving' => 'Condition has improved since the previous sample.',
+        'stable'    => 'Condition is broadly unchanged since the previous sample.',
+    ];
+    // Show the movers first: crossed a limit, then worsening, then the rest.
+    $deltas = $cmp['deltas'];
+    uasort($deltas, static function (array $a, array $b): int {
+        $rank = static fn(array $d): int => (!empty($d['crossed']) ? 0 : ($d['verdict'] === 'worsening' ? 1 : ($d['verdict'] === 'improving' ? 2 : 3)));
+        return $rank($a) <=> $rank($b);
+    });
+?>
+    <h2 class="block">Change since the previous sample</h2>
+
+    <table class="cmp cmp--<?= $e($vKey) ?>">
+        <tr>
+            <td width="42%">
+                <div class="label">Previous sample</div>
+                <div class="cmpv">
+                    <?= $e($cmp['previous_date'] ? date('j F Y', strtotime((string) $cmp['previous_date'])) : ($cmp['previous_report_no'] ?? '—')) ?>
+                </div>
+            </td>
+            <td width="58%">
+                <div class="label">Overall movement</div>
+                <div class="cmpv"><?= $e(strtoupper($vKey)) ?></div>
+                <div class="tiny"><?= $e($vCopy[$vKey] ?? '') ?></div>
+            </td>
+        </tr>
+    </table>
+
+    <?php if (!empty($sum['crossed'])): ?>
+        <p class="crossed">
+            <strong>Crossed a limit since the previous sample:</strong>
+            <?= $e(implode(', ', (array) $sum['crossed'])) ?>.
+        </p>
+    <?php endif; ?>
+
+    <table class="grid">
+        <thead>
+            <tr>
+                <th>Parameter</th>
+                <th class="r">Previous</th>
+                <th class="r">Current</th>
+                <th class="r">Change</th>
+                <th class="r">%</th>
+                <th>Movement</th>
+            </tr>
+        </thead>
+        <tbody>
+        <?php foreach ($deltas as $d):
+            $cls = $d['verdict'] === 'worsening' ? 'd-bad' : ($d['verdict'] === 'improving' ? 'd-good' : 'd-flat');
+            $arrow = $d['direction'] === 'up' ? '▲' : ($d['direction'] === 'down' ? '▼' : '→');
+        ?>
+            <tr class="<?= !empty($d['crossed']) ? 'st-caution' : '' ?>">
+                <td><strong><?= $e($d['label']) ?></strong>
+                    <span class="sym"><?= $e($d['parameter']) ?></span></td>
+                <td class="r n dim"><?= $e($fmt($d['previous'])) ?></td>
+                <td class="r n"><strong><?= $e($fmt($d['current'])) ?></strong>
+                    <span class="unit"><?= $e($d['unit']) ?></span></td>
+                <td class="r n <?= $e($cls) ?>">
+                    <?= $d['change'] > 0 ? '+' : '' ?><?= $e($fmt($d['change'])) ?>
+                </td>
+                <td class="r n <?= $e($cls) ?>">
+                    <?= $d['change_pct'] === null ? '—'
+                        : (($d['change_pct'] > 0 ? '+' : '') . $e($fmt($d['change_pct'])) . '%') ?>
+                </td>
+                <td class="<?= $e($cls) ?>"><?= $arrow ?> <?= $e(ucfirst((string) $d['verdict'])) ?>
+                    <?php if (!empty($d['crossed'])): ?>
+                        <span class="tiny">(entered <?= $e($d['status']) ?>)</span>
+                    <?php endif; ?>
+                </td>
+            </tr>
+        <?php endforeach; ?>
+        </tbody>
+    </table>
+    <p class="tiny dim" style="margin-top:1.5mm;">
+        Movement accounts for the direction that matters for each parameter: a fall in TBN is a
+        deterioration, a fall in a wear metal is an improvement. Changes within &plusmn;5% are
+        reported as stable. Only parameters measured in both samples appear here.
+    </p>
+<?php endif; ?>
+
+<!-- ================= not tested ================= -->
+<?php if (!empty($analysis['not_tested'])): ?>
+    <table class="warnbox">
+        <tr><td>
+            <strong>Not measured in this sample</strong><br>
+            <?= $e(implode(', ', (array) $analysis['not_tested'])) ?>.<br>
+            <span class="tiny">These parameters were not reported by the laboratory. They are
+            <strong>not</strong> zero and are excluded from the condition rating above, so the
+            rating covers only what was actually measured.</span>
+        </td></tr>
+    </table>
 <?php endif; ?>
 
 <!-- ================= results ================= -->

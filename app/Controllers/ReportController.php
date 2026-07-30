@@ -134,8 +134,9 @@ final class ReportController
         }
 
         View::render('admin/review', [
-            'report'   => $report,
-            'analysis' => json_decode((string) $report['analysis_json'], true) ?: [],
+            'report'       => $report,
+            'analysis'     => json_decode((string) $report['analysis_json'], true) ?: [],
+            'applications' => \App\Services\ElementInfo::applications(),
         ], 'Review report');
     }
 
@@ -185,6 +186,53 @@ final class ReportController
         $severity = (string) Request::post('severity', (string) $report['severity']);
         if (!in_array($severity, ['normal','monitor','caution','critical'], true)) {
             $severity = (string) $report['severity'];
+        }
+
+        // ---- correct the application, and optionally re-apply its limits ----
+        // Recalculating is deterministic and needs no model call: the measured
+        // values are already stored, only the limits change.
+        $application = (string) Request::post('application', '');
+        $applications = \App\Services\ElementInfo::applications();
+
+        if ($application !== '' && array_key_exists($application, $applications)) {
+            $previousApp = (string) ($analysis['application'] ?? '');
+
+            if ($application !== $previousApp) {
+                (new \App\Repositories\SampleRepository())
+                    ->setApplication((int) $report['sample_id'], $application);
+                AuditService::log(
+                    'report_application_corrected',
+                    'report',
+                    (int) $report['id'],
+                    $previousApp . ' -> ' . $application
+                );
+            }
+
+            if (Request::post('reevaluate') !== null || isset($_POST['reevaluate'])) {
+                $recomputed = (new \App\Services\ReEvaluator())->forApplication(
+                    $analysis,
+                    $application,
+                    (int) $report['client_id']
+                );
+                $analysis = $recomputed['analysis'];
+                // The recalculated rating wins over the posted one: the point of
+                // re-evaluating is to trust the limits, not the stale dropdown.
+                $severity = $recomputed['severity'];
+
+                AuditService::log(
+                    're_evaluated',
+                    'report',
+                    (int) $report['id'],
+                    'application=' . $application . ' severity=' . $severity
+                );
+                Session::flash(
+                    'success',
+                    'Limits for ' . ($applications[$application] ?? $application)
+                    . ' were re-applied. Severity is now ' . strtoupper($severity) . '.'
+                );
+            }
+
+            $analysis['application'] = $application;
         }
 
         $repo->saveEdits((int) $report['id'], $analysis, $severity, Request::post('analyst_notes'));

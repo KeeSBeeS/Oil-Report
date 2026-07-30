@@ -111,7 +111,7 @@ $action = $isNew ? '/clients' : '/clients/' . (int) $client['id'];
     <div class="card">
         <div class="card-head">
             <h2>Units</h2>
-            <a href="/assets/new" class="btn btn-sm">Add a unit</a>
+            <a href="/units/new" class="btn btn-sm">Add a unit</a>
         </div>
         <?php if (empty($assets)): ?>
             <div class="empty">

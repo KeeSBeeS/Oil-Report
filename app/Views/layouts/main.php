@@ -42,10 +42,11 @@ $nav = static function (string $href, string $label) use ($path): string {
             <?= $nav('/', 'Dashboard') ?>
             <?= $nav('/reports', 'Reports') ?>
             <?= $nav('/samples', 'Samples') ?>
-            <?= $nav('/assets', 'Units') ?>
+            <?= $nav('/units', 'Units') ?>
             <?php if (Auth::isStaff()): ?>
                 <?= $nav('/clients', 'Clients') ?>
                 <?= $nav('/limits', 'Limits') ?>
+                <?= $nav('/applications', 'Applications') ?>
             <?php endif; ?>
             <?php if (Auth::isAdmin()): ?>
                 <?= $nav('/users', 'Users') ?>
