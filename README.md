@@ -263,3 +263,29 @@ New in this revision:
 - **Simpler upload form.** Machine hours, oil hours and "oil was changed" are
   gone; the sample date is read from the PDF, with optional overrides tucked
   behind a collapsed section.
+
+---
+
+## Choosing the AI provider (accuracy)
+
+Extraction accuracy on dense, multi-column lab reports depends heavily on the
+model. Set the provider in `app/config.php` under `ai.provider`:
+
+- **`openai`** (default) - uses your OpenAI key. The default model is now
+  **`gpt-4.1`**, which reads dense tables far better than `gpt-4o`. Change
+  `openai.model` if you prefer another.
+- **`anthropic`** - uses Claude, which is the most accurate at these reports.
+  Get a key at https://console.anthropic.com/, put it in `anthropic.api_key`,
+  and set `ai.provider` to `anthropic`. Default model `claude-opus-5`
+  (`claude-sonnet-5` is cheaper and still excellent; `claude-haiku-4-5` is the
+  cheapest).
+
+Both read the PDF natively (no Imagick/Ghostscript), and either way the measured
+values, limit checks and severity are still computed in PHP - so switching
+providers only changes how the numbers are *read*, never how they are *judged*.
+Re-run a sample after switching to compare. Neither client needs Composer
+packages; both use plain cURL, so nothing extra to install on shared hosting.
+
+The extraction prompt now works strictly column-by-column and anchors each value
+to its own sample-date/number header, which is the main defence against a value
+being read under the wrong date.

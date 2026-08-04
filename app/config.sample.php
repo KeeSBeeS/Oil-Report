@@ -34,12 +34,25 @@ return [
     ],
 
     // ---------------------------------------------------------------
+    // AI provider
+    // ---------------------------------------------------------------
+    // Which service reads the lab PDFs. 'openai' uses your OpenAI key below;
+    // 'anthropic' uses Claude (a separate Anthropic key). Claude tends to be the
+    // most accurate at dense, multi-column lab reports. You can switch any time
+    // and re-run a sample to compare - the measured values, limits and severity
+    // are still calculated in PHP either way.
+    'ai' => [
+        'provider' => 'openai',   // 'openai' | 'anthropic'
+    ],
+
+    // ---------------------------------------------------------------
     // OpenAI
     // ---------------------------------------------------------------
     'openai' => [
         'api_key'      => 'sk-YOUR-KEY-HERE',
-        'model'        => 'gpt-4o',
-        'vision_model' => 'gpt-4o',      // reserved; native-PDF path uses `model`
+        // gpt-4.1 reads dense tables far better than gpt-4o and is the
+        // recommended default. gpt-4o still works if you prefer.
+        'model'        => 'gpt-4.1',
         'base_url'     => 'https://api.openai.com/v1',
         'timeout'      => 120,
         'max_tokens'   => 4000,
@@ -51,6 +64,22 @@ return [
         // or Ghostscript - so it works on plain shared hosting. Requires a model
         // that accepts PDF file input (gpt-4o and newer). Leave true.
         'extract_pdf_native' => true,
+    ],
+
+    // ---------------------------------------------------------------
+    // Anthropic (Claude) - only used when ai.provider is 'anthropic'
+    // ---------------------------------------------------------------
+    // Get a key at https://console.anthropic.com/ . Claude reads the PDF
+    // natively, so the same no-Imagick / no-Ghostscript approach applies.
+    'anthropic' => [
+        'api_key'    => 'sk-ant-YOUR-KEY-HERE',
+        // claude-opus-5 is the most accurate. claude-sonnet-5 is cheaper and
+        // still excellent for this; claude-haiku-4-5 is the cheapest option.
+        'model'      => 'claude-opus-5',
+        'base_url'   => 'https://api.anthropic.com/v1',
+        'version'    => '2023-06-01',
+        'timeout'    => 120,
+        'max_tokens' => 8000,
     ],
 
     // ---------------------------------------------------------------

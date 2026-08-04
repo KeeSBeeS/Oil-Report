@@ -27,15 +27,141 @@ final class AnalysisService
 {
     public const PROMPT_VERSION = 'v1.0';
 
-    private OpenAiClient    $ai;
+    private string          $provider;
     private LimitRepository $limits;
     private AssetRepository $assets;
 
     public function __construct()
     {
-        $this->ai     = new OpenAiClient();
+        // Which AI reads the PDF. The client for the chosen provider is created
+        // lazily, so an Anthropic-only install never needs an OpenAI key (and
+        // vice versa).
+        $this->provider = strtolower((string) Config::get('ai.provider', 'openai'));
+        if (!in_array($this->provider, ['openai', 'anthropic'], true)) {
+            $this->provider = 'openai';
+        }
         $this->limits = new LimitRepository();
         $this->assets = new AssetRepository();
+    }
+
+    /** The configured model id, per provider. */
+    private function modelId(): string
+    {
+        return $this->provider === 'anthropic'
+            ? (string) Config::get('anthropic.model', 'claude-opus-5')
+            : (string) Config::get('openai.model', 'gpt-4o');
+    }
+
+    /**
+     * One extraction/narration round-trip against whichever provider is
+     * configured. Returns the raw JSON text plus token usage, so the two stages
+     * don't need to know which service answered.
+     *
+     * @param string      $system      system prompt
+     * @param string      $instruction user text
+     * @param ?string     $pdfBytes    raw PDF to attach natively (extraction only)
+     * @param array       $schema      JSON schema the reply must satisfy
+     * @param string      $schemaName  schema name (OpenAI json_schema)
+     * @param float       $temperature sampling temperature
+     * @return array{text:string, usage:array{prompt:int,output:int}, model:string}
+     */
+    private function complete(
+        string $system,
+        string $instruction,
+        ?string $pdfBytes,
+        array $schema,
+        string $schemaName,
+        float $temperature
+    ): array {
+        $model = $this->modelId();
+
+        if ($this->provider === 'anthropic') {
+            $ai = new AnthropicClient();
+
+            // Claude is steered to JSON by instruction rather than a strict
+            // schema wire-format, which keeps this working across Claude models
+            // without depending on a beta output contract.
+            $sys = $system . "\n\nReturn ONLY a single minified JSON object that "
+                 . "conforms to this JSON schema. No markdown, no code fences, no "
+                 . "commentary:\n" . json_encode($schema, JSON_UNESCAPED_SLASHES);
+
+            $content = [];
+            if ($pdfBytes !== null && $pdfBytes !== '') {
+                $content[] = AnthropicClient::pdfBlock($pdfBytes);
+            }
+            $content[] = ['type' => 'text', 'text' => $instruction];
+
+            $response = $ai->messages([
+                'model'      => $model,
+                'max_tokens' => (int) Config::get('anthropic.max_tokens', 8000),
+                'system'     => $sys,
+                'messages'   => [['role' => 'user', 'content' => $content]],
+            ]);
+
+            return [
+                'text'  => self::stripJsonFence(AnthropicClient::textFrom($response)),
+                'usage' => AnthropicClient::usageFrom($response),
+                'model' => $model,
+            ];
+        }
+
+        // --- OpenAI (default) ---
+        $ai = new OpenAiClient();
+
+        $userContent = $instruction;
+        if ($pdfBytes !== null && $pdfBytes !== '') {
+            $userContent = [
+                ['type' => 'text', 'text' => $instruction],
+                [
+                    'type' => 'file',
+                    'file' => [
+                        'filename'  => 'report.pdf',
+                        'file_data' => 'data:application/pdf;base64,' . base64_encode($pdfBytes),
+                    ],
+                ],
+            ];
+        }
+
+        $response = $ai->chat([
+            'model'       => $model,
+            'temperature' => $temperature,
+            'max_tokens'  => (int) Config::get('openai.max_tokens', 4000),
+            'response_format' => [
+                'type' => 'json_schema',
+                'json_schema' => [
+                    'name'   => $schemaName,
+                    'strict' => true,
+                    'schema' => $schema,
+                ],
+            ],
+            'messages' => [
+                ['role' => 'system', 'content' => $system],
+                ['role' => 'user',   'content' => $userContent],
+            ],
+        ]);
+
+        return [
+            'text'  => OpenAiClient::textFrom($response),
+            'usage' => OpenAiClient::usageFrom($response),
+            'model' => $model,
+        ];
+    }
+
+    /** Strip a ```json ... ``` fence if a model wrapped its JSON in one. */
+    private static function stripJsonFence(string $s): string
+    {
+        $s = trim($s);
+        if (str_starts_with($s, '```')) {
+            $s = (string) preg_replace('/^```[a-zA-Z]*\s*/', '', $s);
+            $s = (string) preg_replace('/\s*```$/', '', $s);
+        }
+        // If there is leading/trailing prose, keep only the outermost JSON object.
+        $first = strpos($s, '{');
+        $last  = strrpos($s, '}');
+        if ($first !== false && $last !== false && $last > $first) {
+            $s = substr($s, $first, $last - $first + 1);
+        }
+        return trim($s);
     }
 
     /**
@@ -71,7 +197,7 @@ final class AnalysisService
 
         $application = (string) ($sample['application'] ?? 'other');
         $clientId    = (int) $sample['client_id'];
-        $model       = (string) Config::get('openai.model', 'gpt-4o');
+        $model       = $this->modelId();
 
         // ---------- Stage 1: extraction ----------
         $extraction = $this->extractValues($text, $sample, $model, $native ? $pdfPath : null);
@@ -143,9 +269,22 @@ final class AnalysisService
           labelled SMR). More retained history means better trending, so never
           drop a column's data just because it is an older sample - fill each
           previous_samples entry as completely as the current one.
-        - Match each column to its date carefully. A value read from the wrong
-          column is worse than no value: if you cannot tell which date a column
-          belongs to, omit that column entirely.
+        - COLUMN ALIGNMENT IS CRITICAL. These reports are dense grids: each row is
+          a parameter and each column is one sample date, so a value's meaning
+          depends entirely on which column it sits in. Work column by column, not
+          row by row. For the sample you are transcribing, read straight DOWN its
+          single column and take only the numbers in that column. Before writing a
+          value, re-check that it is horizontally aligned with its parameter's row
+          AND vertically under the correct date/sample-number header. Values in a
+          row are usually printed oldest-to-newest left-to-right (or the reverse) -
+          determine the direction from the date header row first, then keep it
+          consistent for every parameter.
+        - Anchor each column by BOTH its sample number and its sample date from the
+          header. If a column's number or date is unclear, or a value could belong
+          to an adjacent column, leave that value out rather than risk placing it
+          under the wrong date. A misaligned value is worse than a missing one.
+        - Numbers only. Never carry a value sideways from a neighbouring column to
+          fill a gap, and never shift a whole row left or right.
         - NEVER output 0 for a parameter that was not measured. Zero is a real
           measured result and means "none detected". If a cell is blank, dashed,
           "n/a", "-", "not tested" or otherwise absent, either omit that parameter
@@ -289,32 +428,35 @@ final class AnalysisService
             $sample['oil_grade'] ?? ''
         );
 
-        // Build the user turn. When the original PDF is available we send it to
-        // the model directly - it reads the rendered page (tables and trend
-        // charts), which is far more reliable for lab reports than a text layer
-        // that is often garbled by embedded/subset fonts. The extracted text, if
-        // any, is included as a supporting hint only.
-        $userContent = $this->buildExtractionUserContent($context, $text, $pdfPath);
+        // When the original PDF is available we send it to the model directly -
+        // it reads the rendered page (tables and trend charts), which is far more
+        // reliable than a text layer garbled by embedded/subset fonts.
+        $pdfBytes = null;
+        if ($pdfPath !== null && is_file($pdfPath) && is_readable($pdfPath)) {
+            $b = (string) file_get_contents($pdfPath);
+            if ($b !== '') {
+                $pdfBytes = $b;
+            }
+        }
 
-        $response = $this->ai->chat([
-            'model'       => $model,
-            'temperature' => 0,
-            'max_tokens'  => (int) Config::get('openai.max_tokens', 4000),
-            'response_format' => [
-                'type' => 'json_schema',
-                'json_schema' => [
-                    'name'   => 'lab_extraction',
-                    'strict' => true,
-                    'schema' => $schema,
-                ],
-            ],
-            'messages' => [
-                ['role' => 'system', 'content' => $system],
-                ['role' => 'user',   'content' => $userContent],
-            ],
-        ]);
+        if ($pdfBytes !== null) {
+            $instruction = $context
+                . "\n\nThe laboratory report is attached as a PDF. Read the attached "
+                . "document and transcribe the measured values into the required JSON, "
+                . "following every rule in the system message.";
+            $trimmed = trim($text);
+            if ($trimmed !== '' && mb_strlen($trimmed) < 8000) {
+                $instruction .= "\n\nFor reference, an automatic text extraction of the "
+                    . "same file follows (it may be incomplete or garbled - the attached "
+                    . "PDF is authoritative):\n\n" . $trimmed;
+            }
+        } else {
+            $instruction = $context . "\n\nLABORATORY REPORT TEXT:\n\n" . $text;
+        }
 
-        $raw    = OpenAiClient::textFrom($response);
+        $out = $this->complete($system, $instruction, $pdfBytes, $schema, 'lab_extraction', 0.0);
+
+        $raw    = $out['text'];
         $parsed = json_decode($raw, true);
 
         if (!is_array($parsed)) {
@@ -322,54 +464,8 @@ final class AnalysisService
         }
 
         $parsed['_raw']   = $raw;
-        $parsed['_usage'] = OpenAiClient::usageFrom($response);
+        $parsed['_usage'] = $out['usage'];
         return $parsed;
-    }
-
-    /**
-     * Assemble the Stage-1 user message.
-     *
-     * With a readable PDF path we return a multimodal content array containing a
-     * `file` part (base64 data URI) that gpt-4o reads natively. Without one we
-     * fall back to the plain extracted text, exactly as before.
-     *
-     * @return string|array<int,array<string,mixed>>
-     */
-    private function buildExtractionUserContent(string $context, string $text, ?string $pdfPath)
-    {
-        if ($pdfPath === null || !is_file($pdfPath) || !is_readable($pdfPath)) {
-            return $context . "\n\nLABORATORY REPORT TEXT:\n\n" . $text;
-        }
-
-        $bytes = (string) file_get_contents($pdfPath);
-        if ($bytes === '') {
-            return $context . "\n\nLABORATORY REPORT TEXT:\n\n" . $text;
-        }
-
-        $instruction = $context
-            . "\n\nThe laboratory report is attached as a PDF. Read the attached "
-            . "document and transcribe the measured values into the required JSON, "
-            . "following every rule in the system message.";
-
-        // A short, clean text layer can help; a long garbled one only distracts,
-        // so only pass it along when it looks usable.
-        $trimmed = trim($text);
-        if ($trimmed !== '' && mb_strlen($trimmed) < 8000) {
-            $instruction .= "\n\nFor reference, an automatic text extraction of the "
-                . "same file follows (it may be incomplete or garbled - the attached "
-                . "PDF is authoritative):\n\n" . $trimmed;
-        }
-
-        return [
-            ['type' => 'text', 'text' => $instruction],
-            [
-                'type' => 'file',
-                'file' => [
-                    'filename'  => 'report.pdf',
-                    'file_data' => 'data:application/pdf;base64,' . base64_encode($bytes),
-                ],
-            ],
-        ];
     }
 
     // =================================================================
@@ -821,26 +917,12 @@ final class AnalysisService
             'not_tested'       => $evaluated['not_tested'] ?? [],
         ];
 
-        $response = $this->ai->chat([
-            'model'       => $model,
-            'temperature' => (float) Config::get('openai.temperature', 0.2),
-            'max_tokens'  => (int) Config::get('openai.max_tokens', 4000),
-            'response_format' => [
-                'type' => 'json_schema',
-                'json_schema' => [
-                    'name'   => 'oil_narrative',
-                    'strict' => true,
-                    'schema' => $schema,
-                ],
-            ],
-            'messages' => [
-                ['role' => 'system', 'content' => $system],
-                ['role' => 'user',   'content' => "EVALUATED RESULTS:\n\n"
-                    . json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)],
-            ],
-        ]);
+        $instruction = "EVALUATED RESULTS:\n\n"
+            . json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
 
-        $raw    = OpenAiClient::textFrom($response);
+        $temperature = (float) Config::get('openai.temperature', 0.2);
+        $out  = $this->complete($system, $instruction, null, $schema, 'oil_narrative', $temperature);
+        $raw  = $out['text'];
         $parsed = json_decode($raw, true);
 
         if (!is_array($parsed)) {
@@ -851,12 +933,12 @@ final class AnalysisService
                 'recommendations' => [],
                 'next_sample'     => '',
                 '_raw'            => $raw,
-                '_usage'          => OpenAiClient::usageFrom($response),
+                '_usage'          => $out['usage'],
             ];
         }
 
         $parsed['_raw']   = $raw;
-        $parsed['_usage'] = OpenAiClient::usageFrom($response);
+        $parsed['_usage'] = $out['usage'];
         return $parsed;
     }
 }
