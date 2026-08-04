@@ -85,9 +85,8 @@ CREATE TABLE `assets` (
   `description`    VARCHAR(255) DEFAULT NULL,
   `manufacturer`   VARCHAR(120) DEFAULT NULL,
   `model`          VARCHAR(120) DEFAULT NULL,
-  `application`    ENUM('diesel_engine','gas_engine','hydraulic','gearbox',
-                        'compressor','turbine','transformer','other')
-                   NOT NULL DEFAULT 'other',
+  `application`    VARCHAR(40)  NOT NULL DEFAULT 'other'
+                   COMMENT 'applications.code - editable, not a fixed enum',
   `component_type` VARCHAR(80)  DEFAULT NULL,
   `oil_type`       VARCHAR(120) DEFAULT NULL,
   `oil_grade`      VARCHAR(60)  DEFAULT NULL,
@@ -216,8 +215,8 @@ DROP TABLE IF EXISTS `limits`;
 CREATE TABLE `limits` (
   `id`             INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `client_id`      INT UNSIGNED DEFAULT NULL,
-  `application`    ENUM('diesel_engine','gas_engine','hydraulic','gearbox',
-                        'compressor','turbine','transformer','other') NOT NULL,
+  `application`    VARCHAR(40)  NOT NULL
+                   COMMENT 'applications.code - editable, not a fixed enum',
   `parameter`      VARCHAR(60)  NOT NULL COMMENT 'Fe, Cu, Si, visc40, tbn, water_pct ...',
   `category`       ENUM('wear_metal','contaminant','additive','fluid_property') NOT NULL,
   `unit`           VARCHAR(20)  NOT NULL DEFAULT 'ppm',

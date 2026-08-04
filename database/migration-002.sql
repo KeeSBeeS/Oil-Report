@@ -66,6 +66,19 @@ SET @sql2 := IF(@col2 = 0,
 PREPARE s2 FROM @sql2; EXECUTE s2; DEALLOCATE PREPARE s2;
 
 -- ---------------------------------------------------------------------
+-- 2b. Applications are no longer a fixed ENUM
+--     assets.application and limits.application were ENUMs limited to the
+--     original eight codes, so saving a unit (or limit) with any newer or
+--     custom application raised a database error and a 500. Widen them to
+--     VARCHAR so editable applications work. Re-running is harmless.
+-- ---------------------------------------------------------------------
+ALTER TABLE `assets`
+  MODIFY `application` VARCHAR(40) NOT NULL DEFAULT 'other';
+
+ALTER TABLE `limits`
+  MODIFY `application` VARCHAR(40) NOT NULL;
+
+-- ---------------------------------------------------------------------
 -- 3. Company details (ISO-Reliability Partners) for the report header
 -- ---------------------------------------------------------------------
 INSERT INTO `settings` (`key_name`, `value`) VALUES
