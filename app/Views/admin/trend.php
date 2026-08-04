@@ -13,6 +13,7 @@ $groups = [
     'wear_metals'      => 'Wear metals',
     'contamination'    => 'Contamination',
     'fluid_properties' => 'Fluid condition',
+    'cleanliness'      => 'Cleanliness (ISO 4406)',
     'additives'        => 'Additive elements',
 ];
 

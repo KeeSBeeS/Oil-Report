@@ -42,7 +42,39 @@ final class TrendService
                 $out[(string) $row['parameter']] = $row + ['group' => $group];
             }
         }
+
+        // ISO 4406 cleanliness code (e.g. "19/17/14") trends as three numeric
+        // channels. A higher code is dirtier, so a rise is a deterioration.
+        foreach (self::isoChannels($analysis['particle_count'] ?? null) as $key => $ch) {
+            $out[$key] = [
+                'parameter' => $key,
+                'label'     => $ch['label'],
+                'value'     => $ch['value'],
+                'unit'      => 'code',
+                'status'    => 'ok',
+                'group'     => 'cleanliness',
+            ];
+        }
+
         return $out;
+    }
+
+    /**
+     * Split an ISO 4406 code into its three numeric channels.
+     *
+     * @return array<string,array{label:string,value:float}>
+     */
+    public static function isoChannels(?array $particle): array
+    {
+        $code = is_array($particle) ? (string) ($particle['iso_code'] ?? '') : '';
+        if (!preg_match('#^\s*(\d{1,2})\s*/\s*(\d{1,2})\s*/\s*(\d{1,2})\s*$#', $code, $m)) {
+            return [];
+        }
+        return [
+            'iso_4um'  => ['label' => 'ISO ≥4µm',  'value' => (float) $m[1]],
+            'iso_6um'  => ['label' => 'ISO ≥6µm',  'value' => (float) $m[2]],
+            'iso_14um' => ['label' => 'ISO ≥14µm', 'value' => (float) $m[3]],
+        ];
     }
 
     /**

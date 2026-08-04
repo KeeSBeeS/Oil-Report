@@ -137,6 +137,12 @@ final class AnalysisService
           date) into the main fields. Put each older column into previous_samples,
           one entry per date, newest first. If the report shows only one sample,
           return previous_samples as an empty array.
+        - Capture as MUCH as the report shows for every column, current and
+          previous alike: all wear-metal and additive elements, all fluid
+          properties, the ISO 4406 cleanliness code, and machine/oil hours (often
+          labelled SMR). More retained history means better trending, so never
+          drop a column's data just because it is an older sample - fill each
+          previous_samples entry as completely as the current one.
         - Match each column to its date carefully. A value read from the wrong
           column is worse than no value: if you cannot tell which date a column
           belongs to, omit that column entirely.
@@ -226,9 +232,12 @@ final class AnalysisService
                     'items' => [
                         'type' => 'object',
                         'additionalProperties' => false,
-                        'required' => ['sample_date','elements','fluid_properties'],
+                        'required' => ['sample_date','machine_hours','oil_hours',
+                                       'elements','fluid_properties','particle_count'],
                         'properties' => [
-                            'sample_date' => ['type' => ['string','null']],
+                            'sample_date'   => ['type' => ['string','null']],
+                            'machine_hours' => ['type' => ['number','null']],
+                            'oil_hours'     => ['type' => ['number','null']],
                             'elements' => [
                                 'type'  => 'array',
                                 'items' => [
@@ -251,6 +260,17 @@ final class AnalysisService
                                         'parameter' => ['type' => 'string'],
                                         'value'     => ['type' => ['number','null']],
                                     ],
+                                ],
+                            ],
+                            'particle_count' => [
+                                'type' => ['object','null'],
+                                'additionalProperties' => false,
+                                'required' => ['iso_code','c4','c6','c14'],
+                                'properties' => [
+                                    'iso_code' => ['type' => ['string','null']],
+                                    'c4'  => ['type' => ['number','null']],
+                                    'c6'  => ['type' => ['number','null']],
+                                    'c14' => ['type' => ['number','null']],
                                 ],
                             ],
                         ],
@@ -644,16 +664,32 @@ final class AnalysisService
                 ];
             }
 
-            if ($wear === [] && $fluid === []) {
+            // Particle count / ISO 4406 cleanliness for this older column.
+            $particle = null;
+            $pc = $entry['particle_count'] ?? null;
+            if (is_array($pc) && !empty($pc['iso_code'])) {
+                $particle = [
+                    'iso_code' => (string) $pc['iso_code'],
+                    'c4'       => $pc['c4']  ?? null,
+                    'c6'       => $pc['c6']  ?? null,
+                    'c14'      => $pc['c14'] ?? null,
+                    'standard' => 'ISO 4406:2021',
+                ];
+            }
+
+            if ($wear === [] && $fluid === [] && $particle === null) {
                 continue;
             }
 
             $out[] = [
                 'sample_date'      => $entry['sample_date'] ?? null,
+                'machine_hours'    => (isset($entry['machine_hours']) && is_numeric($entry['machine_hours'])) ? (float) $entry['machine_hours'] : null,
+                'oil_hours'        => (isset($entry['oil_hours']) && is_numeric($entry['oil_hours'])) ? (float) $entry['oil_hours'] : null,
                 'wear_metals'      => $wear,
                 'fluid_properties' => $fluid,
                 'contamination'    => [],
                 'additives'        => [],
+                'particle_count'   => $particle,
             ];
         }
 

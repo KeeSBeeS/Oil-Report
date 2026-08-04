@@ -294,7 +294,12 @@ function backfillHistory(array $sample, array $out, ?string $parentDate): void
         $reeval   = $reEval->forApplication($entry, $application, $clientId);
         $analysis = $reeval['analysis'];
         $analysis['generated_at'] = date('c');
-        $analysis['sample']       = ['sample_date' => $date, 'lab_name' => $sample['lab_name'] ?? null];
+        $analysis['sample']       = [
+            'sample_date'   => $date,
+            'lab_name'      => $sample['lab_name'] ?? null,
+            'machine_hours' => $entry['machine_hours'] ?? null,
+            'oil_hours'     => $entry['oil_hours'] ?? null,
+        ];
         $analysis['historical']   = true;   // flag: derived from an older column
         $analysis['source']       = 'pdf_history';
 
@@ -310,6 +315,8 @@ function backfillHistory(array $sample, array $out, ?string $parentDate): void
             'lab_sample_no'   => null,
             'sample_date'     => $date,
             'received_date'   => null,
+            'machine_hours'   => isset($entry['machine_hours']) && $entry['machine_hours'] !== null ? (string) $entry['machine_hours'] : '',
+            'oil_hours'       => isset($entry['oil_hours']) && $entry['oil_hours'] !== null ? (string) $entry['oil_hours'] : '',
             'original_name'   => ($sample['original_name'] ?? 'report.pdf') . ' [' . $date . ']',
             'stored_name'     => $sample['stored_name'],
             'file_size'       => (int) ($sample['file_size'] ?? 0),
