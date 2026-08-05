@@ -19,6 +19,14 @@ $nav = static function (string $href, string $label) use ($path): string {
     );
 };
 $authed = Auth::check();
+
+// Cache-buster: append the asset's last-modified time so a new deploy is always
+// picked up instead of a stale cached copy (which makes the layout look broken).
+$assetVer = static function (string $rel): string {
+    $doc = (string) ($_SERVER['DOCUMENT_ROOT'] ?? '');
+    $mtime = $doc !== '' ? @filemtime($doc . $rel) : false;
+    return $rel . '?v=' . ($mtime !== false ? $mtime : date('Ymd'));
+};
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -27,7 +35,7 @@ $authed = Auth::check();
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title><?= View::e($title) ?> &middot; Oil Analysis</title>
-<link rel="stylesheet" href="/assets/app.css">
+<link rel="stylesheet" href="<?= View::e($assetVer('/assets/app.css')) ?>">
 </head>
 <body class="app<?= $authed ? '' : ' app-bare' ?>">
 
@@ -114,6 +122,6 @@ $authed = Auth::check();
     <?php endif; ?>
 </div>
 
-<script src="/assets/app.js" defer></script>
+<script src="<?= View::e($assetVer('/assets/app.js')) ?>" defer></script>
 </body>
 </html>
