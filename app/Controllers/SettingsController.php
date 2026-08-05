@@ -59,7 +59,7 @@ final class SettingsController
         $this->set('mail_method', in_array($method, ['mail', 'smtp'], true) ? $method : 'mail');
 
         // Logo height on the report PDF (px), clamped to a sensible range.
-        $logoH = (int) Request::post('report_logo_height', 40);
+        $logoH = (int) Request::postInt('report_logo_height', 40);
         $this->set('report_logo_height', (string) max(16, min(90, $logoH)));
 
         // Checkboxes: they only post when ticked, so write 0/1 explicitly.
@@ -224,7 +224,7 @@ final class SettingsController
         $repo  = new \App\Repositories\ApplicationRepository();
         $id    = Request::postInt('id');
         $label = (string) Request::post('label', '');
-        $order = (int) Request::post('sort_order', 100);
+        $order = (int) Request::postInt('sort_order', 100);
 
         if (trim($label) === '') {
             Session::flash('error', 'Enter a name for the application.');
