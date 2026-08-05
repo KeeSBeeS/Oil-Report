@@ -12,14 +12,16 @@ final class SampleRepository
     {
         return Database::insert(
             'INSERT INTO samples
-                (client_id, site_id, asset_id, application, component_label, uploaded_by,
+                (client_id, site_id, plant_id, section_id, asset_id, application, component_label, uploaded_by,
                  lab_name, lab_sample_no, sample_date, received_date,
                  machine_hours, oil_hours, oil_changed,
                  original_name, stored_name, file_size, file_sha256, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 (int) $d['client_id'],
                 ($d['site_id'] ?? null) ?: null,
+                ($d['plant_id'] ?? null) ?: null,
+                ($d['section_id'] ?? null) ?: null,
                 $d['asset_id'] ?: null,
                 // NULL means "inherit the unit's application".
                 ($d['application'] ?? '') !== '' ? (string) $d['application'] : null,
@@ -54,7 +56,7 @@ final class SampleRepository
                  WHERE s.id = ?';
         $params = [$id];
         if ($scope !== null) {
-            [$pred, $p] = $scope->predicate('s.client_id', 's.site_id', 's.asset_id');
+            [$pred, $p] = $scope->predicate(['client'=>'s.client_id','site'=>'s.site_id','plant'=>'s.plant_id','section'=>'s.section_id','unit'=>'s.asset_id']);
             $sql .= ' AND ' . $pred;
             $params = array_merge($params, $p);
         }
@@ -90,7 +92,7 @@ final class SampleRepository
         $params = [];
 
         if ($scope !== null) {
-            [$pred, $p] = $scope->predicate('s.client_id', 's.site_id', 's.asset_id');
+            [$pred, $p] = $scope->predicate(['client'=>'s.client_id','site'=>'s.site_id','plant'=>'s.plant_id','section'=>'s.section_id','unit'=>'s.asset_id']);
             $sql .= ' AND ' . $pred;
             $params = array_merge($params, $p);
             // Client users only ever see released reports.
@@ -220,7 +222,7 @@ final class SampleRepository
         $params = [$assetId];
 
         if ($scope !== null) {
-            [$pred, $p] = $scope->predicate('s.client_id', 's.site_id', 's.asset_id');
+            [$pred, $p] = $scope->predicate(['client'=>'s.client_id','site'=>'s.site_id','plant'=>'s.plant_id','section'=>'s.section_id','unit'=>'s.asset_id']);
             $sql .= ' AND ' . $pred . ' AND r.status = \'released\'';
             $params = array_merge($params, $p);
         }
@@ -236,7 +238,7 @@ final class SampleRepository
         $sql    = 'SELECT status, COUNT(*) AS n FROM samples WHERE 1 = 1';
         $params = [];
         if ($scope !== null) {
-            [$pred, $p] = $scope->predicate('client_id', 'site_id', 'asset_id');
+            [$pred, $p] = $scope->predicate(['client'=>'client_id','site'=>'site_id','plant'=>'plant_id','section'=>'section_id','unit'=>'asset_id']);
             $sql .= ' AND ' . $pred;
             $params = array_merge($params, $p);
         }

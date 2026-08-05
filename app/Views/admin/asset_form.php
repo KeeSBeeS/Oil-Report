@@ -1,10 +1,14 @@
 <?php use App\Core\View; use App\Core\Csrf;
-/** @var ?array $asset @var array $clients @var array $sites @var array $applications @var array $history */
+/** @var ?array $asset @var array $clients @var array $sites @var array $plants @var array $sections @var array $applications @var array $history */
 $isNew  = $asset === null;
 $action = $isNew ? '/units' : '/units/' . (int) $asset['id'];
 $history = $history ?? [];
-$sites   = $sites ?? [];
-$currentSite = (int) ($asset['site_id'] ?? 0);
+$sites    = $sites ?? [];
+$plants   = $plants ?? [];
+$sections = $sections ?? [];
+$curSite    = (int) ($asset['site_id'] ?? 0);
+$curPlant   = (int) ($asset['plant_id'] ?? 0);
+$curSection = (int) ($asset['section_id'] ?? 0);
 ?>
 
 <div class="page-head">
@@ -34,30 +38,60 @@ $currentSite = (int) ($asset['site_id'] ?? 0);
                     </select>
                 </div>
                 <div class="field">
-                    <label for="site_id">Site</label>
-                    <select id="site_id" name="site_id" data-current="<?= $currentSite ?>">
-                        <option value="">— No site —</option>
-                        <?php foreach ($sites as $s): ?>
-                            <option value="<?= (int) $s['id'] ?>"
-                                    data-client="<?= (int) $s['client_id'] ?>"
-                                <?= $currentSite === (int) $s['id'] ? 'selected' : '' ?>>
-                                <?= View::e($s['name']) ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                    <p class="hint">Which location this unit is at. Add sites under <a href="/sites">Sites</a>.</p>
-                </div>
-            </div>
-
-            <div class="grid-2">
-                <div class="field">
                     <label for="tag">Unit tag</label>
                     <input type="text" id="tag" name="tag" required
                            value="<?= View::e($asset['tag'] ?? '') ?>" placeholder="e.g. EX-204">
                     <p class="hint">Must be unique for this client.</p>
                 </div>
-                <div class="field"></div>
             </div>
+
+            <fieldset class="field" style="border:1px solid var(--border,#d7dbe0);border-radius:8px;padding:.6rem .8rem;">
+                <legend class="tiny muted" style="padding:0 .3rem;">Location — Site › Plant › Section (choose as deep as applies)</legend>
+                <div class="grid-3">
+                    <div class="field">
+                        <label for="site_id">Site</label>
+                        <select id="site_id" name="site_id" data-current="<?= $curSite ?>">
+                            <option value="">— None —</option>
+                            <?php foreach ($sites as $s): ?>
+                                <option value="<?= (int) $s['id'] ?>" data-client="<?= (int) $s['client_id'] ?>"
+                                    <?= $curSite === (int) $s['id'] ? 'selected' : '' ?>>
+                                    <?= View::e($s['name']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="plant_id">Plant</label>
+                        <select id="plant_id" name="plant_id" data-current="<?= $curPlant ?>">
+                            <option value="">— None —</option>
+                            <?php foreach ($plants as $p): ?>
+                                <option value="<?= (int) $p['id'] ?>"
+                                        data-client="<?= (int) $p['client_id'] ?>"
+                                        data-site="<?= (int) $p['site_id'] ?>"
+                                    <?= $curPlant === (int) $p['id'] ? 'selected' : '' ?>>
+                                    <?= View::e($p['name']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="section_id">Section</label>
+                        <select id="section_id" name="section_id" data-current="<?= $curSection ?>">
+                            <option value="">— None —</option>
+                            <?php foreach ($sections as $se): ?>
+                                <option value="<?= (int) $se['id'] ?>"
+                                        data-client="<?= (int) $se['client_id'] ?>"
+                                        data-site="<?= (int) $se['site_id'] ?>"
+                                        data-plant="<?= (int) $se['plant_id'] ?>"
+                                    <?= $curSection === (int) $se['id'] ? 'selected' : '' ?>>
+                                    <?= View::e($se['name']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                </div>
+                <p class="hint" style="margin-bottom:0;">Manage these under <a href="/sites">Sites</a>, <a href="/plants">Plants</a> and <a href="/sections">Sections</a>. Picking a plant or section fills in the levels above it.</p>
+            </fieldset>
 
             <div class="field">
                 <label for="description">Description</label>
@@ -137,23 +171,47 @@ $currentSite = (int) ($asset['site_id'] ?? 0);
 </div>
 
 <script>
-// Show only the sites belonging to the currently selected client.
+// Cascade Client -> Site -> Plant -> Section. Each level only offers children
+// of the level(s) above it; picking a deeper level auto-selects its ancestors.
 (function () {
-    var client = document.getElementById('client_id');
-    var site   = document.getElementById('site_id');
-    if (!client || !site) return;
-    function sync() {
-        var cid = client.value;
-        var keep = site.getAttribute('data-current');
-        Array.prototype.forEach.call(site.options, function (o) {
-            if (!o.value) return; // the "no site" option
-            var match = o.getAttribute('data-client') === cid;
-            o.hidden = !match;
-            if (!match && o.selected) { site.value = ''; }
+    var client  = document.getElementById('client_id');
+    var site    = document.getElementById('site_id');
+    var plant   = document.getElementById('plant_id');
+    var section = document.getElementById('section_id');
+    if (!client || !site || !plant || !section) return;
+
+    function filter(sel, checks) {
+        Array.prototype.forEach.call(sel.options, function (o) {
+            if (!o.value) return;
+            var ok = checks.every(function (c) {
+                return !c.val || o.getAttribute(c.attr) === c.val;
+            });
+            o.hidden = !ok;
+            if (!ok && o.selected) sel.value = '';
         });
     }
-    client.addEventListener('change', sync);
-    sync();
+    function refresh() {
+        filter(site,    [{ attr: 'data-client', val: client.value }]);
+        filter(plant,   [{ attr: 'data-client', val: client.value }, { attr: 'data-site', val: site.value }]);
+        filter(section, [{ attr: 'data-client', val: client.value }, { attr: 'data-site', val: site.value }, { attr: 'data-plant', val: plant.value }]);
+    }
+    // Selecting a deeper level fills in the ancestors above it.
+    function ancestorsFrom(sel) {
+        var o = sel.options[sel.selectedIndex];
+        if (!o || !o.value) return;
+        if (o.getAttribute('data-client')) client.value = o.getAttribute('data-client');
+        if (o.getAttribute('data-site'))   site.value   = o.getAttribute('data-site');
+        if (o.getAttribute('data-plant'))  plant.value  = o.getAttribute('data-plant');
+        refresh();
+    }
+
+    client.addEventListener('change', refresh);
+    site.addEventListener('change', refresh);
+    plant.addEventListener('change', refresh);
+    section.addEventListener('change', function () { ancestorsFrom(section); });
+    plant.addEventListener('change', function () { ancestorsFrom(plant); });
+    site.addEventListener('change', function () { ancestorsFrom(site); });
+    refresh();
 })();
 </script>
 

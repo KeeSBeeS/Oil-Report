@@ -22,21 +22,23 @@ final class AccessGrantRepository
     }
 
     /**
-     * Resolve a user's grants into an AccessScope (three id-lists by tier).
+     * Resolve a user's grants into an AccessScope (one id-list per tier).
      */
     public function scopeForUser(int $userId): AccessScope
     {
         $rows = $this->forUser($userId);
-        $clients = $sites = $units = [];
+        $clients = $sites = $plants = $sections = $units = [];
         foreach ($rows as $r) {
             $id = (int) $r['scope_id'];
             switch ($r['scope_type']) {
-                case 'client': $clients[] = $id; break;
-                case 'site':   $sites[]   = $id; break;
-                case 'unit':   $units[]   = $id; break;
+                case 'client':  $clients[]  = $id; break;
+                case 'site':    $sites[]    = $id; break;
+                case 'plant':   $plants[]   = $id; break;
+                case 'section': $sections[] = $id; break;
+                case 'unit':    $units[]    = $id; break;
             }
         }
-        return new AccessScope($clients, $sites, $units);
+        return new AccessScope($clients, $sites, $plants, $sections, $units);
     }
 
     /** True when the user has at least one grant. */
@@ -62,7 +64,7 @@ final class AccessGrantRepository
             foreach ($nodes as $n) {
                 $type = $n['type'] ?? '';
                 $id   = (int) ($n['id'] ?? 0);
-                if (!in_array($type, ['client', 'site', 'unit'], true) || $id <= 0) {
+                if (!in_array($type, AccessScope::TIERS, true) || $id <= 0) {
                     continue;
                 }
                 $key = $type . ':' . $id;

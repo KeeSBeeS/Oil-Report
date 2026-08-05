@@ -56,13 +56,22 @@ final class AssetController
     public function create(): void
     {
         Auth::requireStaff();
-        View::render('admin/asset_form', [
+        View::render('admin/asset_form', array_merge([
             'asset'        => null,
-            'clients'      => (new ClientRepository())->all(true),
-            'sites'        => (new \App\Repositories\SiteRepository())->allBrief(),
             'applications' => ElementInfo::applications(),
             'history'      => [],
-        ], 'Add a unit');
+        ], $this->locationLists()), 'Add a unit');
+    }
+
+    /** Cascading location pickers shared by the add/edit unit form. */
+    private function locationLists(): array
+    {
+        return [
+            'clients'  => (new ClientRepository())->all(true),
+            'sites'    => (new \App\Repositories\SiteRepository())->allBrief(),
+            'plants'   => (new \App\Repositories\PlantRepository())->allBrief(),
+            'sections' => (new \App\Repositories\SectionRepository())->allBrief(),
+        ];
     }
 
     public function store(): void
@@ -91,13 +100,11 @@ final class AssetController
             Response::abort(404, 'That unit does not exist.');
         }
 
-        View::render('admin/asset_form', [
+        View::render('admin/asset_form', array_merge([
             'asset'        => $asset,
-            'clients'      => (new ClientRepository())->all(true),
-            'sites'        => (new \App\Repositories\SiteRepository())->allBrief(),
             'applications' => ElementInfo::applications(),
             'history'      => (new AssetRepository())->history((int) $asset['id']),
-        ], 'Edit ' . $asset['tag']);
+        ], $this->locationLists()), 'Edit ' . $asset['tag']);
     }
 
     public function update(array $params): void
@@ -156,9 +163,34 @@ final class AssetController
             $application = 'other';
         }
 
-        // Site is optional, but if given it must belong to the chosen client.
-        $siteId = Request::postInt('site_id') ?: null;
-        if ($siteId !== null) {
+        // Placement is optional, but consistent: resolve from the deepest level
+        // the user chose and derive its ancestors, so the denormalised site /
+        // plant / section always agree. Anything not belonging to the chosen
+        // client is dropped.
+        $siteId    = Request::postInt('site_id') ?: null;
+        $plantId   = Request::postInt('plant_id') ?: null;
+        $sectionId = Request::postInt('section_id') ?: null;
+
+        $site = $plant = $section = null;
+
+        if ($sectionId !== null) {
+            $section = (new \App\Repositories\SectionRepository())->find($sectionId, null);
+            if ($section !== null && (int) $section['client_id'] === $clientId) {
+                $siteId  = (int) $section['site_id'];
+                $plantId = (int) $section['plant_id'];
+            } else {
+                $section = null; $sectionId = null;
+            }
+        }
+        if ($sectionId === null && $plantId !== null) {
+            $plant = (new \App\Repositories\PlantRepository())->find($plantId, null);
+            if ($plant !== null && (int) $plant['client_id'] === $clientId) {
+                $siteId = (int) $plant['site_id'];
+            } else {
+                $plant = null; $plantId = null;
+            }
+        }
+        if ($plantId === null && $siteId !== null) {
             $site = (new \App\Repositories\SiteRepository())->find($siteId, null);
             if ($site === null || (int) $site['client_id'] !== $clientId) {
                 $siteId = null;
@@ -168,6 +200,8 @@ final class AssetController
         return [
             'client_id'       => $clientId,
             'site_id'         => $siteId,
+            'plant_id'        => $plantId,
+            'section_id'      => $sectionId,
             'tag'             => $tag,
             'description'     => Request::post('description'),
             'manufacturer'    => Request::post('manufacturer'),

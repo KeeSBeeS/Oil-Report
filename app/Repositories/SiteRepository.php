@@ -39,7 +39,7 @@ final class SiteRepository
             // or any unit under it is. Unit-level is not expressible here without
             // a join, so a bare unit grant does not surface the parent site row
             // in this admin listing (it still surfaces the unit under Units).
-            [$pred, $p] = $scope->predicate('s.client_id', 's.id', null);
+            [$pred, $p] = $scope->predicate(['client'=>'s.client_id','site'=>'s.id']);
             $sql .= ' AND ' . $pred;
             $params = array_merge($params, $p);
         }
@@ -64,7 +64,7 @@ final class SiteRepository
         $params = [$id];
 
         if ($scope !== null) {
-            [$pred, $p] = $scope->predicate('s.client_id', 's.id', null);
+            [$pred, $p] = $scope->predicate(['client'=>'s.client_id','site'=>'s.id']);
             $sql .= ' AND ' . $pred;
             $params = array_merge($params, $p);
         }

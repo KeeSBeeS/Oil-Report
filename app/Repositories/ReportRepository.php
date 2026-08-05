@@ -59,7 +59,7 @@ final class ReportRepository
         $params = [$id];
 
         if ($scope !== null) {
-            [$pred, $p] = $scope->predicate('r.client_id', 'a.site_id', 's.asset_id');
+            [$pred, $p] = $scope->predicate(['client'=>'r.client_id','site'=>'a.site_id','plant'=>'a.plant_id','section'=>'a.section_id','unit'=>'s.asset_id']);
             $sql .= ' AND ' . $pred . " AND r.status = 'released'";
             $params = array_merge($params, $p);
         }
@@ -84,7 +84,7 @@ final class ReportRepository
         $params = [];
 
         if ($scope !== null) {
-            [$pred, $p] = $scope->predicate('r.client_id', 'a.site_id', 's.asset_id');
+            [$pred, $p] = $scope->predicate(['client'=>'r.client_id','site'=>'a.site_id','plant'=>'a.plant_id','section'=>'a.section_id','unit'=>'s.asset_id']);
             $sql .= ' AND ' . $pred . " AND r.status = 'released'";
             $params = array_merge($params, $p);
         }
@@ -175,7 +175,7 @@ final class ReportRepository
     public function severityCounts(?AccessScope $scope): array
     {
         if ($scope !== null) {
-            [$pred, $params] = $scope->predicate('r.client_id', 'a.site_id', 's.asset_id');
+            [$pred, $params] = $scope->predicate(['client'=>'r.client_id','site'=>'a.site_id','plant'=>'a.plant_id','section'=>'a.section_id','unit'=>'s.asset_id']);
             $sql = "SELECT r.severity AS severity, COUNT(*) AS n
                       FROM reports r
                       JOIN samples s ON s.id = r.sample_id

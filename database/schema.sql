@@ -51,6 +51,56 @@ CREATE TABLE `sites` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
+-- plants: a subdivision of a site
+-- ---------------------------------------------------------------------
+DROP TABLE IF EXISTS `plants`;
+CREATE TABLE `plants` (
+  `id`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `client_id`  INT UNSIGNED NOT NULL COMMENT 'denormalised from site',
+  `site_id`    INT UNSIGNED NOT NULL,
+  `name`       VARCHAR(160) NOT NULL,
+  `code`       VARCHAR(40)  DEFAULT NULL,
+  `is_active`  TINYINT(1)   NOT NULL DEFAULT 1,
+  `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_plant_name_per_site` (`site_id`,`name`),
+  KEY `idx_plants_site` (`site_id`),
+  KEY `idx_plants_client` (`client_id`),
+  CONSTRAINT `fk_plants_site` FOREIGN KEY (`site_id`)
+    REFERENCES `sites` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_plants_client` FOREIGN KEY (`client_id`)
+    REFERENCES `clients` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- sections: a subdivision of a plant. Units/assets belong to a section.
+-- ---------------------------------------------------------------------
+DROP TABLE IF EXISTS `sections`;
+CREATE TABLE `sections` (
+  `id`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `client_id`  INT UNSIGNED NOT NULL COMMENT 'denormalised from plant',
+  `site_id`    INT UNSIGNED NOT NULL COMMENT 'denormalised from plant',
+  `plant_id`   INT UNSIGNED NOT NULL,
+  `name`       VARCHAR(160) NOT NULL,
+  `code`       VARCHAR(40)  DEFAULT NULL,
+  `is_active`  TINYINT(1)   NOT NULL DEFAULT 1,
+  `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_section_name_per_plant` (`plant_id`,`name`),
+  KEY `idx_sections_plant` (`plant_id`),
+  KEY `idx_sections_site` (`site_id`),
+  KEY `idx_sections_client` (`client_id`),
+  CONSTRAINT `fk_sections_plant` FOREIGN KEY (`plant_id`)
+    REFERENCES `plants` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_sections_site` FOREIGN KEY (`site_id`)
+    REFERENCES `sites` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_sections_client` FOREIGN KEY (`client_id`)
+    REFERENCES `clients` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
 -- users: admin / analyst / client_user
 -- Access for client_user is driven by access_grants (see below); the
 -- legacy client_id pin is kept as a primary-client hint and fallback.
@@ -107,6 +157,8 @@ CREATE TABLE `assets` (
   `id`             INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `client_id`      INT UNSIGNED NOT NULL,
   `site_id`        INT UNSIGNED DEFAULT NULL COMMENT 'sites.id - which location',
+  `plant_id`       INT UNSIGNED DEFAULT NULL COMMENT 'plants.id',
+  `section_id`     INT UNSIGNED DEFAULT NULL COMMENT 'sections.id - the unit''s section',
   `tag`            VARCHAR(80)  NOT NULL COMMENT 'client-side unit number',
   `description`    VARCHAR(255) DEFAULT NULL,
   `manufacturer`   VARCHAR(120) DEFAULT NULL,
@@ -124,10 +176,16 @@ CREATE TABLE `assets` (
   UNIQUE KEY `uniq_asset_tag_per_client` (`client_id`,`tag`),
   KEY `idx_assets_app` (`application`),
   KEY `idx_assets_site` (`site_id`),
+  KEY `idx_assets_plant` (`plant_id`),
+  KEY `idx_assets_section` (`section_id`),
   CONSTRAINT `fk_assets_client` FOREIGN KEY (`client_id`)
     REFERENCES `clients` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT `fk_assets_site` FOREIGN KEY (`site_id`)
-    REFERENCES `sites` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
+    REFERENCES `sites` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_assets_plant` FOREIGN KEY (`plant_id`)
+    REFERENCES `plants` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_assets_section` FOREIGN KEY (`section_id`)
+    REFERENCES `sections` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
@@ -139,6 +197,8 @@ CREATE TABLE `samples` (
   `id`              INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `client_id`       INT UNSIGNED NOT NULL,
   `site_id`         INT UNSIGNED DEFAULT NULL COMMENT 'denormalised from asset for scope filtering',
+  `plant_id`        INT UNSIGNED DEFAULT NULL COMMENT 'denormalised from asset',
+  `section_id`      INT UNSIGNED DEFAULT NULL COMMENT 'denormalised from asset',
   `asset_id`        INT UNSIGNED DEFAULT NULL,
   `uploaded_by`     INT UNSIGNED DEFAULT NULL,
   `lab_name`        VARCHAR(120) DEFAULT NULL,
@@ -162,6 +222,8 @@ CREATE TABLE `samples` (
   PRIMARY KEY (`id`),
   KEY `idx_samples_client` (`client_id`),
   KEY `idx_samples_site` (`site_id`),
+  KEY `idx_samples_plant` (`plant_id`),
+  KEY `idx_samples_section` (`section_id`),
   KEY `idx_samples_asset` (`asset_id`),
   KEY `idx_samples_status` (`status`),
   KEY `idx_samples_hash` (`file_sha256`),
@@ -312,7 +374,7 @@ DROP TABLE IF EXISTS `access_grants`;
 CREATE TABLE `access_grants` (
   `id`           INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `user_id`      INT UNSIGNED NOT NULL,
-  `scope_type`   ENUM('client','site','unit') NOT NULL,
+  `scope_type`   ENUM('client','site','plant','section','unit') NOT NULL,
   `scope_id`     INT UNSIGNED NOT NULL COMMENT 'clients.id / sites.id / assets.id',
   `access_level` ENUM('view','manage') NOT NULL DEFAULT 'view',
   `granted_by`   INT UNSIGNED DEFAULT NULL,

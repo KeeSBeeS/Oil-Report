@@ -12,6 +12,8 @@ use App\Controllers\AssetController;
 use App\Controllers\AuthController;
 use App\Controllers\ClientController;
 use App\Controllers\SiteController;
+use App\Controllers\PlantController;
+use App\Controllers\SectionController;
 use App\Controllers\DashboardController;
 use App\Controllers\ReportController;
 use App\Controllers\SampleController;
@@ -96,6 +98,22 @@ $router->post('/sites',             [SiteController::class, 'store']);
 $router->get('/sites/{id}/edit',    [SiteController::class, 'edit']);
 $router->post('/sites/{id}',        [SiteController::class, 'update']);
 $router->post('/sites/{id}/delete', [SiteController::class, 'delete']);
+
+// Plants (subdivision of a site)
+$router->get('/plants',              [PlantController::class, 'index']);
+$router->get('/plants/new',          [PlantController::class, 'create']);
+$router->post('/plants',             [PlantController::class, 'store']);
+$router->get('/plants/{id}/edit',    [PlantController::class, 'edit']);
+$router->post('/plants/{id}',        [PlantController::class, 'update']);
+$router->post('/plants/{id}/delete', [PlantController::class, 'delete']);
+
+// Sections (subdivision of a plant)
+$router->get('/sections',              [SectionController::class, 'index']);
+$router->get('/sections/new',          [SectionController::class, 'create']);
+$router->post('/sections',             [SectionController::class, 'store']);
+$router->get('/sections/{id}/edit',    [SectionController::class, 'edit']);
+$router->post('/sections/{id}',        [SectionController::class, 'update']);
+$router->post('/sections/{id}/delete', [SectionController::class, 'delete']);
 
 // Users
 $router->get('/users',              [UserController::class, 'index']);

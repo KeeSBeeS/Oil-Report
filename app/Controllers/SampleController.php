@@ -72,15 +72,18 @@ final class SampleController
         }
 
         // Verify the asset actually belongs to the chosen client, and capture
-        // its site so the sample inherits it for hierarchical scoping.
-        $siteId = null;
+        // its full location chain so the sample inherits it for hierarchical
+        // scoping (site / plant / section, whichever the unit has).
+        $siteId = $plantId = $sectionId = null;
         if ($assetId) {
             $asset = (new AssetRepository())->find($assetId, null);
             if ($asset === null || (int) $asset['client_id'] !== $clientId) {
                 Session::flash('error', 'That unit does not belong to the selected client.');
                 Response::redirect('/samples/upload');
             }
-            $siteId = $asset['site_id'] !== null ? (int) $asset['site_id'] : null;
+            $siteId    = $asset['site_id']    !== null ? (int) $asset['site_id']    : null;
+            $plantId   = $asset['plant_id']   !== null ? (int) $asset['plant_id']   : null;
+            $sectionId = $asset['section_id'] !== null ? (int) $asset['section_id'] : null;
         }
 
         try {
@@ -106,6 +109,8 @@ final class SampleController
         $sampleId = $samples->create([
             'client_id'       => $clientId,
             'site_id'         => $siteId,
+            'plant_id'        => $plantId,
+            'section_id'      => $sectionId,
             'asset_id'        => $assetId,
             'application'     => $application,
             'component_label' => (string) Request::post('component_label', ''),

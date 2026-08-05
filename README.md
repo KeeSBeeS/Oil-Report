@@ -71,14 +71,17 @@ Then in **phpMyAdmin**, select the database and import in this order:
 2. `database/seed.sql`
 
 **Upgrading an existing database** (already has clients/units/samples): do **not**
-re-import `schema.sql` (it drops tables). Instead import the migration once:
+re-import `schema.sql` (it drops tables). Instead import the migrations once, in
+order:
 
-- `database/migrations/2026_08_05_hierarchy_permissions.sql`
-
-It adds the `sites` table, `site_id` columns, and the `access_grants` permission
-matrix, creates a "Main Site" per client, attaches existing units/samples to it,
-and converts each existing client user into a whole-client access grant so nobody
-loses access.
+1. `database/migrations/2026_08_05_hierarchy_permissions.sql` — adds the `sites`
+   table, `site_id` columns and the `access_grants` permission matrix, creates a
+   "Main Site" per client, attaches existing units/samples to it, and converts
+   each existing client user into a whole-client grant so nobody loses access.
+2. `database/migrations/2026_08_06_plants_sections.sql` — adds the `plants` and
+   `sections` tiers (`plant_id`/`section_id` columns) and lets grants be made at
+   those levels. Existing units keep their site and simply have no plant/section
+   until you assign one. No data is moved or deleted.
 
 ### 3. Configure
 
@@ -179,41 +182,49 @@ The data is organised as a strict hierarchy:
 
 ```
 Client
-└── Site            (a location - may span provinces or countries)
-    └── Unit        (equipment; carries the application/limit set)
-        └── Sample  (one lab PDF → test results, report, images, recommendations, trends)
+└── Site              (a location - may span provinces or countries)
+    └── Plant         (a subdivision of a site)
+        └── Section   (a subdivision of a plant)
+            └── Unit  (equipment; carries the application/limit set)
+                └── Sample  (one lab PDF → test results, report, images, recommendations, trends)
 ```
 
-A client can have many sites; a site can have many units; every sample belongs to
-a unit, and its report, results and trend data are reached only through that unit.
+A client can have many sites, a site many plants, a plant many sections, a section
+many units; every sample belongs to a unit, and its report, results and trend data
+are reached only through that unit. Sites, plants and sections are managed from the
+matching nav items; a unit's **Location** picker cascades Site › Plant › Section
+(choose as deep as applies) and the sample inherits the whole chain on upload.
 
 ### The permission matrix
 
-An administrator grants a user access at **one of three levels**, and access
+An administrator grants a user access at **any of five levels**, and access
 **inherits downward**:
 
 | Grant at… | The user can see… |
 |---|---|
-| **Client** | every site, unit and sample under that client |
-| **Site** | every unit and sample at that site |
+| **Client** | every site, plant, section, unit and sample under that client |
+| **Site** | everything at that site |
+| **Plant** | everything in that plant |
+| **Section** | every unit and sample in that section |
 | **Unit** | that unit and its samples only |
 
 Grants are managed from **Users → (edit a user) → Access**: a collapsible
-Client → Site → Unit tree of checkboxes. Ticking a higher level automatically
-covers everything beneath it. A user may hold several grants — even across
-different clients — and their visible data is the union. Leaving the tree empty
-falls back to the user's *primary client*.
+Client › Site › Plant › Section › Unit tree of checkboxes. Ticking a level
+disables (because it already covers) everything beneath it. A user may hold several
+grants — even across different clients — and their visible data is the union.
+Leaving the tree empty falls back to the user's *primary client*.
 
 How it is enforced:
 
-- Grants live in `access_grants` (one row per granted node). At request time
-  `Auth::accessScope()` resolves a user's grants into an `AccessScope` — three
-  id-lists (clients, sites, units).
+- Grants live in `access_grants` (one row per granted node, `scope_type` one of
+  client/site/plant/section/unit). At request time `Auth::accessScope()` resolves
+  a user's grants into an `AccessScope` — one id-list per tier.
 - **Enforcement is in the repository layer, never in controllers.** Every scoped
   query ANDs a single predicate built by `AccessScope::predicate()`:
-  `client_id IN (…) OR site_id IN (…) OR asset_id IN (…)`. Downward inheritance is
-  automatic — a client grant matches every row of that client regardless of site
-  or unit. A user with no grants matches nothing (fails closed, never open).
+  `client_id IN (…) OR site_id IN (…) OR plant_id IN (…) OR section_id IN (…) OR asset_id IN (…)`.
+  `site_id`, `plant_id` and `section_id` are denormalised onto units and samples, so
+  the check is one indexed query. Downward inheritance is automatic — a higher grant
+  matches every row beneath it. A user with no grants matches nothing (fails closed).
 - **Staff stay global.** Admins and analysts have no `AccessScope` (null) and see
   every client, exactly as before. Client users only ever see *released* reports.
 - Each grant carries an `access_level` (`view` today) so a future "manage"

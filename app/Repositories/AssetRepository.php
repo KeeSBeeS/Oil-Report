@@ -14,15 +14,18 @@ final class AssetRepository
      */
     public function forClient(?int $clientId, ?AccessScope $scope): array
     {
-        $sql    = 'SELECT a.*, c.name AS client_name, st.name AS site_name
+        $sql    = 'SELECT a.*, c.name AS client_name, st.name AS site_name,
+                          pl.name AS plant_name, se.name AS section_name
                      FROM assets a
                      JOIN clients c ON c.id = a.client_id
-                LEFT JOIN sites   st ON st.id = a.site_id
+                LEFT JOIN sites    st ON st.id = a.site_id
+                LEFT JOIN plants   pl ON pl.id = a.plant_id
+                LEFT JOIN sections se ON se.id = a.section_id
                     WHERE 1 = 1';
         $params = [];
 
         if ($scope !== null) {
-            [$pred, $p] = $scope->predicate('a.client_id', 'a.site_id', 'a.id');
+            [$pred, $p] = $scope->predicate(['client'=>'a.client_id','site'=>'a.site_id','plant'=>'a.plant_id','section'=>'a.section_id','unit'=>'a.id']);
             $sql .= ' AND ' . $pred;
             $params = array_merge($params, $p);
         }
@@ -31,19 +34,22 @@ final class AssetRepository
             $params[] = $clientId;
         }
 
-        return Database::select($sql . ' ORDER BY c.name, st.name, a.tag', $params);
+        return Database::select($sql . ' ORDER BY c.name, st.name, pl.name, se.name, a.tag', $params);
     }
 
     public function find(int $id, ?AccessScope $scope): ?array
     {
-        $sql    = 'SELECT a.*, c.name AS client_name, st.name AS site_name
+        $sql    = 'SELECT a.*, c.name AS client_name, st.name AS site_name,
+                          pl.name AS plant_name, se.name AS section_name
                      FROM assets a
                      JOIN clients c ON c.id = a.client_id
-                LEFT JOIN sites   st ON st.id = a.site_id
+                LEFT JOIN sites    st ON st.id = a.site_id
+                LEFT JOIN plants   pl ON pl.id = a.plant_id
+                LEFT JOIN sections se ON se.id = a.section_id
                     WHERE a.id = ?';
         $params = [$id];
         if ($scope !== null) {
-            [$pred, $p] = $scope->predicate('a.client_id', 'a.site_id', 'a.id');
+            [$pred, $p] = $scope->predicate(['client'=>'a.client_id','site'=>'a.site_id','plant'=>'a.plant_id','section'=>'a.section_id','unit'=>'a.id']);
             $sql .= ' AND ' . $pred;
             $params = array_merge($params, $p);
         }
@@ -54,12 +60,14 @@ final class AssetRepository
     {
         return Database::insert(
             'INSERT INTO assets
-                (client_id, site_id, tag, description, manufacturer, model, application,
+                (client_id, site_id, plant_id, section_id, tag, description, manufacturer, model, application,
                  component_type, oil_type, oil_grade, sump_capacity_l, is_active)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 (int) $d['client_id'],
                 ($d['site_id'] ?? null) ?: null,
+                ($d['plant_id'] ?? null) ?: null,
+                ($d['section_id'] ?? null) ?: null,
                 $d['tag'],
                 $d['description'] ?: null,
                 $d['manufacturer'] ?: null,
@@ -77,12 +85,14 @@ final class AssetRepository
     public function update(int $id, array $d): void
     {
         Database::execute(
-            'UPDATE assets SET site_id = ?, tag = ?, description = ?, manufacturer = ?, model = ?,
-                    application = ?, component_type = ?, oil_type = ?, oil_grade = ?,
-                    sump_capacity_l = ?, is_active = ?
+            'UPDATE assets SET site_id = ?, plant_id = ?, section_id = ?, tag = ?, description = ?,
+                    manufacturer = ?, model = ?, application = ?, component_type = ?, oil_type = ?,
+                    oil_grade = ?, sump_capacity_l = ?, is_active = ?
               WHERE id = ?',
             [
                 ($d['site_id'] ?? null) ?: null,
+                ($d['plant_id'] ?? null) ?: null,
+                ($d['section_id'] ?? null) ?: null,
                 $d['tag'],
                 $d['description'] ?: null,
                 $d['manufacturer'] ?: null,

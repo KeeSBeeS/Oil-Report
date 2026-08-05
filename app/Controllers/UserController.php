@@ -13,6 +13,8 @@ use App\Core\View;
 use App\Repositories\AccessGrantRepository;
 use App\Repositories\AssetRepository;
 use App\Repositories\ClientRepository;
+use App\Repositories\PlantRepository;
+use App\Repositories\SectionRepository;
 use App\Repositories\SiteRepository;
 use App\Repositories\UserRepository;
 use App\Services\AuditService;
@@ -220,9 +222,13 @@ final class UserController
             return [];
         }
 
-        $validClients = $this->idSet((new ClientRepository())->all());
-        $validSites   = $this->idSet((new SiteRepository())->allBrief());
-        $validUnits   = $this->idSet((new AssetRepository())->forClient(null, null));
+        $valid = [
+            'client'  => $this->idSet((new ClientRepository())->all()),
+            'site'    => $this->idSet((new SiteRepository())->allBrief()),
+            'plant'   => $this->idSet((new PlantRepository())->allBrief()),
+            'section' => $this->idSet((new SectionRepository())->allBrief()),
+            'unit'    => $this->idSet((new AssetRepository())->forClient(null, null)),
+        ];
 
         $nodes = [];
         foreach ($raw as $token) {
@@ -231,13 +237,7 @@ final class UserController
             }
             [$type, $idStr] = explode(':', $token, 2);
             $id = (int) $idStr;
-            if ($id <= 0) {
-                continue;
-            }
-            $ok = ($type === 'client' && isset($validClients[$id]))
-                || ($type === 'site'   && isset($validSites[$id]))
-                || ($type === 'unit'   && isset($validUnits[$id]));
-            if ($ok) {
+            if ($id > 0 && isset($valid[$type][$id])) {
                 $nodes[] = ['type' => $type, 'id' => $id];
             }
         }
@@ -255,10 +255,11 @@ final class UserController
     }
 
     /**
-     * Build the data the permission matrix needs: the full client -> site ->
-     * unit tree, plus the set of nodes this user is already granted.
+     * Build the data the permission matrix needs: the full
+     * client -> site -> plant -> section -> unit tree, plus the set of nodes
+     * this user is already granted.
      *
-     * @return array{sites:array,units:array,grantSet:array<string,bool>}
+     * @return array{sites:array,plants:array,sections:array,units:array,grantSet:array<string,bool>}
      */
     private function permissionData(?int $userId): array
     {
@@ -271,6 +272,8 @@ final class UserController
 
         return [
             'sites'    => (new SiteRepository())->allBrief(),
+            'plants'   => (new PlantRepository())->allBrief(),
+            'sections' => (new SectionRepository())->allBrief(),
             'units'    => (new AssetRepository())->forClient(null, null),
             'grantSet' => $grantSet,
         ];

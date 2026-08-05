@@ -1,20 +1,84 @@
 <?php use App\Core\Auth; use App\Core\Config; use App\Core\Csrf; use App\Core\View;
-/** @var ?array $user @var array $clients @var array $sites @var array $units @var array $grantSet */
+/** @var ?array $user @var array $clients @var array $sites @var array $plants @var array $sections @var array $units @var array $grantSet */
 $isNew  = $user === null;
 $action = $isNew ? '/users' : '/users/' . (int) $user['id'];
 $min    = (int) Config::get('security.password_min_length', 12);
 $isSelf = !$isNew && (int) $user['id'] === (int) Auth::id();
 $sites    = $sites ?? [];
+$plants   = $plants ?? [];
+$sections = $sections ?? [];
 $units    = $units ?? [];
 $grantSet = $grantSet ?? [];
 $granted  = static fn(string $key): bool => isset($grantSet[$key]);
 $roleNow  = $user['role'] ?? 'client_user';
 
-// Group sites and units under their client for the matrix.
-$sitesByClient = [];
-foreach ($sites as $s) { $sitesByClient[(int) $s['client_id']][] = $s; }
-$unitsByClient = [];
-foreach ($units as $u) { $unitsByClient[(int) $u['client_id']][] = $u; }
+// ---- Build the Client > Site > Plant > Section > Unit tree for the matrix ----
+$group = static function (array $rows, string $key): array {
+    $out = [];
+    foreach ($rows as $r) { $out[(int) $r[$key]][] = $r; }
+    return $out;
+};
+$sitesByClient   = $group($sites, 'client_id');
+$plantsBySite    = $group($plants, 'site_id');
+$sectionsByPlant = $group($sections, 'plant_id');
+
+// Units attach at their deepest known level.
+$uBySection = $uByPlant = $uBySite = $uByClient = [];
+foreach ($units as $u) {
+    $secid = (int) ($u['section_id'] ?? 0);
+    $pid   = (int) ($u['plant_id'] ?? 0);
+    $sid   = (int) ($u['site_id'] ?? 0);
+    if     ($secid) { $uBySection[$secid][] = $u; }
+    elseif ($pid)   { $uByPlant[$pid][]     = $u; }
+    elseif ($sid)   { $uBySite[$sid][]      = $u; }
+    else            { $uByClient[(int) $u['client_id']][] = $u; }
+}
+$unitNode = static function (array $u): array {
+    $label = $u['tag'] . (!empty($u['description']) ? ' — ' . $u['description'] : '');
+    return ['type' => 'unit', 'id' => (int) $u['id'], 'label' => $label, 'children' => []];
+};
+
+// Assemble one node tree per client.
+$roots = [];
+foreach ($clients as $c) {
+    $cid = (int) $c['id'];
+    $clientKids = [];
+    foreach ($sitesByClient[$cid] ?? [] as $s) {
+        $sid = (int) $s['id'];
+        $siteKids = [];
+        foreach ($plantsBySite[$sid] ?? [] as $p) {
+            $pid = (int) $p['id'];
+            $plantKids = [];
+            foreach ($sectionsByPlant[$pid] ?? [] as $se) {
+                $secid = (int) $se['id'];
+                $secKids = [];
+                foreach ($uBySection[$secid] ?? [] as $u) { $secKids[] = $unitNode($u); }
+                $plantKids[] = ['type' => 'section', 'id' => $secid, 'label' => 'Section: ' . $se['name'], 'children' => $secKids];
+            }
+            foreach ($uByPlant[$pid] ?? [] as $u) { $plantKids[] = $unitNode($u); }
+            $siteKids[] = ['type' => 'plant', 'id' => $pid, 'label' => 'Plant: ' . $p['name'], 'children' => $plantKids];
+        }
+        foreach ($uBySite[$sid] ?? [] as $u) { $siteKids[] = $unitNode($u); }
+        $clientKids[] = ['type' => 'site', 'id' => $sid, 'label' => 'Site: ' . $s['name'], 'children' => $siteKids];
+    }
+    foreach ($uByClient[$cid] ?? [] as $u) { $clientKids[] = $unitNode($u); }
+    $roots[] = ['type' => 'client', 'id' => $cid, 'name' => $c['name'], 'children' => $clientKids];
+}
+
+// Recursive renderer for the nested nodes below a client.
+$renderNode = static function (array $node) use (&$renderNode, $granted): void {
+    $key     = $node['type'] . ':' . $node['id'];
+    $checked = $granted($key);
+    echo '<div class="perm-node-wrap">';
+    echo '<label class="checkbox perm-node"><input type="checkbox" name="grants[]" value="' . $key . '"'
+        . ($checked ? ' checked' : '') . '><span>' . View::e($node['label']) . '</span></label>';
+    if (!empty($node['children'])) {
+        echo '<div class="perm-children">';
+        foreach ($node['children'] as $child) { $renderNode($child); }
+        echo '</div>';
+    }
+    echo '</div>';
+};
 ?>
 
 <div class="page-head">
@@ -86,78 +150,32 @@ foreach ($units as $u) { $unitsByClient[(int) $u['client_id']][] = $u; }
             <div class="field" id="perm-matrix" <?= $roleNow === 'client_user' ? '' : 'style="display:none;"' ?>>
                 <label>Access</label>
                 <p class="hint" style="margin-top:0;">
-                    Tick the level to grant. Access flows <strong>downward</strong>: a client grant
-                    covers all its sites and units; a site grant covers all units at that site; a unit
-                    grant covers just that unit. Ticking a higher level fills in everything beneath it.
-                    Leave everything unticked to fall back to the primary client above.
+                    Tick the level to grant. Access flows <strong>downward</strong> through
+                    Client › Site › Plant › Section › Unit: granting a level covers everything
+                    beneath it, so ticking a higher level disables (because it already includes)
+                    the levels under it. Leave everything unticked to fall back to the primary
+                    client above.
                 </p>
 
                 <?php if (empty($clients)): ?>
                     <p class="muted">No clients exist yet.</p>
                 <?php else: ?>
                     <div class="perm-tree">
-                    <?php foreach ($clients as $c):
-                        $cid   = (int) $c['id'];
-                        $cSites = $sitesByClient[$cid] ?? [];
-                        $cUnits = $unitsByClient[$cid] ?? [];
-                        // Units grouped by site for nice nesting.
-                        $unitsBySite = [];
-                        foreach ($cUnits as $u) { $unitsBySite[(int) ($u['site_id'] ?? 0)][] = $u; }
-                        $clientChecked = $granted('client:' . $cid);
+                    <?php foreach ($roots as $root):
+                        $rkey = 'client:' . $root['id'];
+                        $rchecked = $granted($rkey);
                     ?>
-                        <details class="perm-client" <?= $clientChecked ? 'open' : '' ?>>
+                        <details class="perm-client" <?= $rchecked ? 'open' : '' ?>>
                             <summary>
-                                <label class="checkbox perm-node" data-level="client">
-                                    <input type="checkbox" name="grants[]" value="client:<?= $cid ?>"
-                                           <?= $clientChecked ? 'checked' : '' ?>>
-                                    <span><strong><?= View::e($c['name']) ?></strong> — entire client</span>
+                                <label class="checkbox perm-node">
+                                    <input type="checkbox" name="grants[]" value="<?= $rkey ?>" <?= $rchecked ? 'checked' : '' ?>>
+                                    <span><strong><?= View::e($root['name']) ?></strong> — entire client</span>
                                 </label>
                             </summary>
-
                             <div class="perm-children">
-                                <?php foreach ($cSites as $s):
-                                    $sid = (int) $s['id'];
-                                    $siteChecked = $granted('site:' . $sid);
-                                ?>
-                                    <div class="perm-site">
-                                        <label class="checkbox perm-node" data-level="site">
-                                            <input type="checkbox" name="grants[]" value="site:<?= $sid ?>"
-                                                   <?= $siteChecked ? 'checked' : '' ?>>
-                                            <span>Site: <strong><?= View::e($s['name']) ?></strong> — all units here</span>
-                                        </label>
-                                        <div class="perm-children">
-                                            <?php foreach (($unitsBySite[$sid] ?? []) as $u):
-                                                $uid = (int) $u['id']; ?>
-                                                <label class="checkbox perm-node" data-level="unit">
-                                                    <input type="checkbox" name="grants[]" value="unit:<?= $uid ?>"
-                                                           <?= $granted('unit:' . $uid) ? 'checked' : '' ?>>
-                                                    <span><?= View::e($u['tag']) ?><?= !empty($u['description']) ? ' — ' . View::e($u['description']) : '' ?></span>
-                                                </label>
-                                            <?php endforeach; ?>
-                                            <?php if (empty($unitsBySite[$sid])): ?>
-                                                <p class="tiny muted">No units at this site.</p>
-                                            <?php endif; ?>
-                                        </div>
-                                    </div>
-                                <?php endforeach; ?>
-
-                                <?php $noSite = $unitsBySite[0] ?? []; if (!empty($noSite)): ?>
-                                    <div class="perm-site">
-                                        <p class="tiny muted" style="margin:.3rem 0;">Units not assigned to a site</p>
-                                        <div class="perm-children">
-                                            <?php foreach ($noSite as $u): $uid = (int) $u['id']; ?>
-                                                <label class="checkbox perm-node" data-level="unit">
-                                                    <input type="checkbox" name="grants[]" value="unit:<?= $uid ?>"
-                                                           <?= $granted('unit:' . $uid) ? 'checked' : '' ?>>
-                                                    <span><?= View::e($u['tag']) ?><?= !empty($u['description']) ? ' — ' . View::e($u['description']) : '' ?></span>
-                                                </label>
-                                            <?php endforeach; ?>
-                                        </div>
-                                    </div>
-                                <?php endif; ?>
-
-                                <?php if (empty($cSites) && empty($cUnits)): ?>
-                                    <p class="tiny muted">No sites or units yet for this client.</p>
+                                <?php foreach ($root['children'] as $child) { $renderNode($child); } ?>
+                                <?php if (empty($root['children'])): ?>
+                                    <p class="tiny muted">No sites, plants, sections or units yet for this client.</p>
                                 <?php endif; ?>
                             </div>
                         </details>
@@ -206,13 +224,13 @@ foreach ($units as $u) { $unitsByClient[(int) $u['client_id']][] = $u; }
 </div>
 
 <style>
-.perm-tree { border:1px solid var(--border,#d7dbe0); border-radius:8px; padding:.25rem .5rem; max-height:420px; overflow:auto; }
+.perm-tree { border:1px solid var(--border,#d7dbe0); border-radius:8px; padding:.25rem .5rem; max-height:460px; overflow:auto; }
 .perm-client > summary { cursor:pointer; padding:.4rem .2rem; list-style:none; }
 .perm-client > summary::-webkit-details-marker { display:none; }
 .perm-client { border-bottom:1px solid var(--border,#eee); }
 .perm-client:last-child { border-bottom:0; }
-.perm-children { padding-left:1.4rem; }
-.perm-site { padding:.15rem 0; }
+.perm-children { padding-left:1.3rem; border-left:1px dotted var(--border,#d7dbe0); margin-left:.35rem; }
+.perm-node-wrap { padding:.05rem 0; }
 .perm-node { display:flex; align-items:flex-start; gap:.4rem; margin:.15rem 0; font-weight:400; }
 .perm-node input[disabled] + span { color:var(--muted,#8a8f98); }
 </style>
@@ -226,30 +244,36 @@ foreach ($units as $u) { $unitsByClient[(int) $u['client_id']][] = $u; }
         toggle();
     }
 
-    // Downward inheritance: ticking a node disables (and visually greys) every
-    // checkbox beneath it, since a broader grant already covers them.
     var tree = matrix ? matrix.querySelector('.perm-tree') : null;
     if (!tree) return;
 
-    function childInputs(fromNode) {
-        // The nearest .perm-children that follows this node in the DOM subtree.
-        var scope = fromNode.closest('details, .perm-site');
-        if (!scope) return [];
-        var wrap = scope.querySelector('.perm-children');
-        return wrap ? Array.prototype.slice.call(wrap.querySelectorAll('input[type=checkbox]')) : [];
+    // The container element that represents one node (client or any level below).
+    function containerOf(input) {
+        return input.closest('.perm-node-wrap') || input.closest('.perm-client');
+    }
+    // That node's own direct children wrapper, if any.
+    function childrenWrap(container) {
+        for (var i = 0; i < container.children.length; i++) {
+            if (container.children[i].classList && container.children[i].classList.contains('perm-children')) {
+                return container.children[i];
+            }
+        }
+        return null;
     }
 
+    // Downward inheritance at any depth: a checked node disables every checkbox
+    // beneath it, since the broader grant already covers them. Disabled boxes
+    // don't submit, so only the top-most ticked node in each branch is stored.
     function apply() {
-        // Reset
-        tree.querySelectorAll('input[type=checkbox]').forEach(function (i) { i.disabled = false; });
-        // Client-level checks disable everything under that client.
-        tree.querySelectorAll('.perm-node[data-level=client] input:checked').forEach(function (i) {
-            childInputs(i.closest('.perm-node')).forEach(function (c) { if (c !== i) c.disabled = true; });
-        });
-        // Site-level checks disable that site's units.
-        tree.querySelectorAll('.perm-node[data-level=site] input:checked').forEach(function (i) {
-            if (i.disabled) return; // already covered by a client grant
-            childInputs(i.closest('.perm-node')).forEach(function (c) { if (c !== i) c.disabled = true; });
+        var all = tree.querySelectorAll('input[type=checkbox]');
+        all.forEach(function (i) { i.disabled = false; });
+        all.forEach(function (i) {
+            if (!i.checked) return;
+            var c = containerOf(i);
+            if (!c) return;
+            var w = childrenWrap(c);
+            if (!w) return;
+            w.querySelectorAll('input[type=checkbox]').forEach(function (ch) { ch.disabled = true; });
         });
     }
 
