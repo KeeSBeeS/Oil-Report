@@ -9,9 +9,14 @@ use App\Services\ElementInfo;
  * @var bool    $forPdf
  * @var ?string $letterhead
  * @var ?string $logo
+ * @var ?string $platformLogo
  */
 
 $e = static fn($v): string => View::e($v);
+
+// The mark shown in the report header: the client's own logo takes priority,
+// otherwise the platform logo configured under Settings.
+$headLogo = $logo ?: ($platformLogo ?? null);
 
 $severity = (string) ($report['severity'] ?? 'normal');
 $meta     = $analysis['sample'] ?? [];
@@ -326,8 +331,8 @@ $section = static function (array $rows, string $heading) use ($e, $fmt): void {
 <table class="head">
     <tr>
         <td class="logo" width="55%">
-            <?php if ($logo): ?>
-                <img src="<?= $e($logo) ?>" alt="">
+            <?php if ($headLogo): ?>
+                <img src="<?= $e($headLogo) ?>" alt="">
             <?php endif; ?>
             <div class="company-name"><?= $e($settings['company_name'] ?? 'Oil Analysis Services') ?></div>
             <div class="company-line">
@@ -617,18 +622,23 @@ $section($analysis['additives']        ?? [], 'Additive elements');
     </tr>
 </table>
 
+<?php $footer = trim((string) ($settings['report_footer'] ?? '')); ?>
 <div class="disclaimer">
-    <strong>How to read this report.</strong>
-    Results were transcribed from the laboratory report supplied for this sample and compared
-    against the condemning limits configured for this application. Status flags and the overall
-    condition rating are calculated from those limits, not estimated. The written interpretation
-    was drafted with AI assistance and reviewed by the analyst named above before release.
-    Limits should be derived from your own fleet history or the equipment manufacturer's
-    guidance in line with ASTM D7720; generic limits are a starting point only.
-    Oil analysis indicates trends and probable conditions. It does not replace physical
-    inspection, and no single sample should be the sole basis for a major maintenance decision.
-    Where a critical condition is reported, confirm by resampling before committing to a
-    significant repair.
+    <?php if ($footer !== ''): ?>
+        <?= nl2br($e($footer)) ?>
+    <?php else: ?>
+        <strong>How to read this report.</strong>
+        Results were transcribed from the laboratory report supplied for this sample and compared
+        against the condemning limits configured for this application. Status flags and the overall
+        condition rating are calculated from those limits, not estimated. The written interpretation
+        was drafted with AI assistance and reviewed by the analyst named above before release.
+        Limits should be derived from your own fleet history or the equipment manufacturer's
+        guidance in line with ASTM D7720; generic limits are a starting point only.
+        Oil analysis indicates trends and probable conditions. It does not replace physical
+        inspection, and no single sample should be the sole basis for a major maintenance decision.
+        Where a critical condition is reported, confirm by resampling before committing to a
+        significant repair.
+    <?php endif; ?>
 </div>
 
 </body>

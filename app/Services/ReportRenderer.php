@@ -34,8 +34,11 @@ final class ReportRenderer
             'analysis' => $analysis,
             'settings' => $settings,
             'forPdf'   => $forPdf,
-            'letterhead' => $this->letterheadDataUri($report),
-            'logo'       => $this->logoDataUri($report),
+            'letterhead'   => $this->letterheadDataUri($report),
+            'logo'         => $this->logoDataUri($report),
+            // Platform-wide logo set under Settings; used when the client has
+            // none of its own.
+            'platformLogo' => $this->imageDataUri($settings['platform_logo_path'] ?? null),
         ]);
     }
 
@@ -98,10 +101,12 @@ final class ReportRenderer
         $mpdf->SetAuthor((string) Config::get('app.name'));
         $mpdf->SetCreator((string) Config::get('app.name'));
 
-        // Running footer with page numbers.
+        // Running footer with the company name and page numbers.
+        $company = htmlspecialchars((string) ($this->settings()['company_name'] ?? Config::get('app.name', '')));
         $mpdf->SetHTMLFooter(
             '<table width="100%" style="font-size:7.5pt;color:#5b6470;border-top:0.4pt solid #c9d1d9;padding-top:3mm;">'
-            . '<tr><td>Report ' . htmlspecialchars((string) ($report['report_no'] ?? '')) . '</td>'
+            . '<tr><td>' . ($company !== '' ? $company . ' &middot; ' : '')
+            . 'Report ' . htmlspecialchars((string) ($report['report_no'] ?? '')) . '</td>'
             . '<td align="center">Generated ' . date('j M Y') . '</td>'
             . '<td align="right">Page {PAGENO} of {nbpg}</td></tr></table>'
         );

@@ -59,4 +59,18 @@
         });
         target.insertBefore(clone, template);
     });
+
+    // Close the nav dropdown when clicking outside it or pressing Escape.
+    document.addEventListener('click', function (e) {
+        document.querySelectorAll('details.nav-dd[open]').forEach(function (dd) {
+            if (!dd.contains(e.target)) { dd.removeAttribute('open'); }
+        });
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+            document.querySelectorAll('details.nav-dd[open]').forEach(function (dd) {
+                dd.removeAttribute('open');
+            });
+        }
+    });
 }());

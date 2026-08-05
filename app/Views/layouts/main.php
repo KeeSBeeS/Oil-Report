@@ -38,16 +38,39 @@ $nav = static function (string $href, string $label) use ($path): string {
             <span class="brand-text">Oil&nbsp;Analysis</span>
         </a>
 
+<?php
+        // A grouped dropdown keeps the bar short. Marked active when the current
+        // page is any item inside it.
+        $orgItems = [
+            '/clients'  => 'Clients',
+            '/sites'    => 'Sites',
+            '/plants'   => 'Plants',
+            '/sections' => 'Sections',
+        ];
+        $orgActive = false;
+        foreach ($orgItems as $href => $_) {
+            if (str_starts_with($path, $href)) { $orgActive = true; break; }
+        }
+        ?>
         <nav class="nav" aria-label="Main">
             <?= $nav('/', 'Dashboard') ?>
             <?= $nav('/reports', 'Reports') ?>
             <?= $nav('/samples', 'Samples') ?>
             <?= $nav('/units', 'Units') ?>
             <?php if (Auth::isStaff()): ?>
-                <?= $nav('/clients', 'Clients') ?>
-                <?= $nav('/sites', 'Sites') ?>
-                <?= $nav('/plants', 'Plants') ?>
-                <?= $nav('/sections', 'Sections') ?>
+                <details class="nav-dd">
+                    <summary class="nav-link nav-dd-summary<?= $orgActive ? ' is-active' : '' ?>">
+                        Clients <span class="nav-dd-caret" aria-hidden="true">&#9662;</span>
+                    </summary>
+                    <div class="nav-dd-menu" role="menu">
+                        <?php foreach ($orgItems as $href => $label): ?>
+                            <a href="<?= $href ?>" role="menuitem"
+                               class="nav-dd-item<?= str_starts_with($path, $href) ? ' is-active' : '' ?>">
+                                <?= View::e($label) ?>
+                            </a>
+                        <?php endforeach; ?>
+                    </div>
+                </details>
                 <?= $nav('/limits', 'Limits') ?>
                 <?= $nav('/applications', 'Applications') ?>
             <?php endif; ?>

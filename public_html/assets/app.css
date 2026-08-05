@@ -121,6 +121,42 @@ a:hover { text-decoration: underline; }
 .nav-link:hover { color: var(--white); background: rgba(255,255,255,.07); text-decoration: none; }
 .nav-link.is-active { color: var(--white); background: rgba(200,121,26,.18); }
 
+/* Grouped nav dropdown (Clients ▾) - works without JS via <details>. */
+.nav-dd { position: relative; }
+.nav-dd-summary { cursor: pointer; list-style: none; user-select: none; }
+.nav-dd-summary::-webkit-details-marker { display: none; }
+.nav-dd-caret { font-size: .7em; opacity: .8; }
+.nav-dd[open] > .nav-dd-summary { color: var(--white); background: rgba(255,255,255,.07); }
+.nav-dd-menu {
+    position: absolute;
+    top: calc(100% + .3rem);
+    left: 0;
+    min-width: 168px;
+    background: #1b2735;
+    border: 1px solid rgba(255,255,255,.10);
+    border-radius: var(--radius);
+    box-shadow: 0 10px 30px rgba(0,0,0,.35);
+    padding: .3rem;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    gap: .1rem;
+}
+.nav-dd-item {
+    color: #9fb0c0;
+    padding: .45rem .7rem;
+    border-radius: var(--radius);
+    font-size: .875rem;
+    font-weight: 500;
+    white-space: nowrap;
+}
+.nav-dd-item:hover { color: var(--white); background: rgba(255,255,255,.07); text-decoration: none; }
+.nav-dd-item.is-active { color: var(--white); background: rgba(200,121,26,.18); }
+@media (max-width: 720px) {
+    /* On the wrapped mobile bar, let the menu sit inline rather than float. */
+    .nav-dd-menu { position: static; box-shadow: none; min-width: 0; margin: .2rem 0 .2rem 1rem; }
+}
+
 .topbar-user {
     display: flex;
     align-items: center;

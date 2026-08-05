@@ -126,6 +126,7 @@ $router->post('/users/{id}/delete', [UserController::class, 'delete']);
 // Settings, limits, audit
 $router->get('/settings',            [SettingsController::class, 'index']);
 $router->post('/settings',           [SettingsController::class, 'save']);
+$router->get('/settings/logo',       [SettingsController::class, 'logo']);
 $router->get('/limits',              [SettingsController::class, 'limits']);
 $router->post('/limits',             [SettingsController::class, 'saveLimit']);
 $router->post('/limits/{id}/delete', [SettingsController::class, 'deleteLimit']);

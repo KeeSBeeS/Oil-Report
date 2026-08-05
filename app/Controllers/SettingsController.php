@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Core\Auth;
+use App\Core\Config;
 use App\Core\Csrf;
 use App\Core\Database;
 use App\Core\Request;
@@ -34,8 +35,9 @@ final class SettingsController
         Csrf::verifyOrDie();
 
         $allowed = [
-            'company_name', 'company_email', 'company_phone',
-            'report_prefix', 'require_review', 'ai_model',
+            'company_name', 'company_email', 'company_phone', 'company_phone2',
+            'company_website', 'company_address1', 'company_address2', 'company_address3',
+            'report_prefix', 'require_review', 'ai_model', 'report_footer',
         ];
 
         foreach ($allowed as $key) {
@@ -50,9 +52,55 @@ final class SettingsController
             $this->set($key, $value);
         }
 
+        // Platform logo: optional image, shown on generated report PDFs. Stored
+        // in the same protected letterhead folder (never web-reachable).
+        if (isset($_POST['remove_platform_logo'])) {
+            $this->set('platform_logo_path', '');
+        }
+        if (!empty($_FILES['platform_logo']['name'])) {
+            try {
+                $name = (new \App\Services\UploadService())
+                    ->storeLetterhead($_FILES['platform_logo'], 0, 'platform');
+                $this->set('platform_logo_path', $name);
+            } catch (\RuntimeException $e) {
+                Session::flash('error', $e->getMessage());
+                Response::redirect('/settings');
+            }
+        }
+
         AuditService::log('settings_updated', 'settings', null);
         Session::flash('success', 'Settings saved.');
         Response::redirect('/settings');
+    }
+
+    /**
+     * Stream the current platform logo for the Settings preview. The image
+     * lives in the protected letterhead folder, so it is served through PHP
+     * rather than being web-reachable.
+     */
+    public function logo(): void
+    {
+        Auth::requireAdmin();
+
+        $name = trim((string) ($this->allSettings()['platform_logo_path'] ?? ''));
+        if ($name === '') {
+            Response::abort(404, 'No platform logo is set.');
+        }
+
+        $path = (string) Config::get('paths.letterhead') . '/' . basename($name);
+        if (!is_file($path) || !is_readable($path)) {
+            Response::abort(404, 'The logo file is missing.');
+        }
+
+        $info = @getimagesize($path);
+        $mime = $info['mime'] ?? 'application/octet-stream';
+
+        header('Content-Type: ' . $mime);
+        header('Content-Length: ' . filesize($path));
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: private, max-age=60');
+        readfile($path);
+        exit;
     }
 
     // -----------------------------------------------------------------
