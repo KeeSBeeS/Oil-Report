@@ -119,9 +119,25 @@ return [
     // ---------------------------------------------------------------
     // Mail (DirectAdmin local SMTP or an external relay)
     // ---------------------------------------------------------------
+    // ---------------------------------------------------------------
+    // Mail. 'method' = 'mail' uses PHP mail() (works on most DirectAdmin
+    // hosts out of the box); 'smtp' uses the SMTP block below (an external
+    // relay, or when mail() is disabled). Needed for the emailed code that
+    // confirms a sample deletion.
+    // ---------------------------------------------------------------
     'mail' => [
-        'enabled'    => false,
+        'enabled'    => true,
+        'method'     => 'mail',                 // 'mail' | 'smtp'
         'from_email' => 'reports@yourdomain.co.za',
         'from_name'  => 'Oil Analysis Reports',
+
+        // Only used when method = 'smtp'.
+        'smtp' => [
+            'host'       => '',
+            'port'       => 587,
+            'user'       => '',
+            'pass'       => '',
+            'encryption' => 'tls',              // 'tls' (port 587) | 'ssl' (port 465) | ''
+        ],
     ],
 ];

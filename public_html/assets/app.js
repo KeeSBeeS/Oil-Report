@@ -60,17 +60,15 @@
         target.insertBefore(clone, template);
     });
 
-    // Close the nav dropdown when clicking outside it or pressing Escape.
-    document.addEventListener('click', function (e) {
-        document.querySelectorAll('details.nav-dd[open]').forEach(function (dd) {
-            if (!dd.contains(e.target)) { dd.removeAttribute('open'); }
+    // Close the mobile sidebar when a nav link is tapped (navigation would do it
+    // anyway, but this also covers in-page anchors), or when pressing Escape.
+    var navToggle = document.getElementById('nav-toggle');
+    if (navToggle) {
+        document.querySelectorAll('.side-nav a').forEach(function (a) {
+            a.addEventListener('click', function () { navToggle.checked = false; });
         });
-    });
-    document.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape') {
-            document.querySelectorAll('details.nav-dd[open]').forEach(function (dd) {
-                dd.removeAttribute('open');
-            });
-        }
-    });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') { navToggle.checked = false; }
+        });
+    }
 }());

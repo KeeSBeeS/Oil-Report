@@ -217,7 +217,12 @@ final class SampleController
         exit;
     }
 
-    public function delete(array $params): void
+    /**
+     * Step 1 of deletion: generate a one-time code, email it to the acting
+     * administrator, and send them to the confirmation screen. Nothing is
+     * deleted yet.
+     */
+    public function requestDelete(array $params): void
     {
         Auth::requireAdmin();
         Csrf::verifyOrDie();
@@ -228,15 +233,124 @@ final class SampleController
             Response::abort(404, 'That sample does not exist.');
         }
 
+        $id    = (int) $sample['id'];
+        $admin = Auth::user() ?? [];
+        $email = (string) ($admin['email'] ?? '');
+
+        // Throttle code requests so the mailbox can't be flooded.
+        if (!RateLimiter::allow('delcode:user:' . (int) Auth::id(), 6, 3600)) {
+            Session::flash('error', 'Too many delete requests. Try again later.');
+            Response::redirect('/samples/' . $id);
+        }
+
+        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        Session::set('del_code_' . $id, [
+            'hash' => hash('sha256', $code),
+            'exp'  => time() + 900,          // 15 minutes
+            'tries' => 0,
+        ]);
+
+        try {
+            \App\Services\Mailer::send(
+                $email,
+                'Confirmation code to delete a sample',
+                "You (or someone using your account) asked to delete a sample from the Oil Analysis platform.\n\n"
+                . "Sample: #{$id}" . (!empty($sample['original_name']) ? " ({$sample['original_name']})" : '') . "\n"
+                . "Confirmation code: {$code}\n\n"
+                . "Enter this code on the confirmation page within 15 minutes to complete the deletion.\n"
+                . "If you did not request this, ignore this email and the sample stays put."
+            );
+        } catch (RuntimeException $e) {
+            Session::set('del_code_' . $id, null);
+            error_log('Delete-code email failed: ' . $e->getMessage());
+            Session::flash('error', 'Could not email the confirmation code: ' . $e->getMessage());
+            Response::redirect('/samples/' . $id);
+        }
+
+        AuditService::log('sample_delete_requested', 'sample', $id, 'code emailed to ' . $email);
+        Session::flash('success', 'A confirmation code was emailed to ' . $this->maskEmail($email) . '.');
+        Response::redirect('/samples/' . $id . '/delete');
+    }
+
+    /** Step 2: show the code-entry form (must have a pending, unexpired code). */
+    public function confirmDeleteForm(array $params): void
+    {
+        Auth::requireAdmin();
+
+        $sample = (new SampleRepository())->find($params['id'], null);
+        if ($sample === null) {
+            Response::abort(404, 'That sample does not exist.');
+        }
+
+        $pending = Session::get('del_code_' . (int) $sample['id']);
+        if (!is_array($pending) || ($pending['exp'] ?? 0) < time()) {
+            Session::flash('warning', 'Start the deletion again to get a fresh code.');
+            Response::redirect('/samples/' . (int) $sample['id']);
+        }
+
+        View::render('admin/sample_delete_confirm', [
+            'sample' => $sample,
+            'email'  => $this->maskEmail((string) (Auth::user()['email'] ?? '')),
+        ], 'Confirm deletion');
+    }
+
+    /** Step 3: verify the code and delete. */
+    public function confirmDelete(array $params): void
+    {
+        Auth::requireAdmin();
+        Csrf::verifyOrDie();
+
+        $repo   = new SampleRepository();
+        $sample = $repo->find($params['id'], null);
+        if ($sample === null) {
+            Response::abort(404, 'That sample does not exist.');
+        }
+        $id  = (int) $sample['id'];
+        $key = 'del_code_' . $id;
+
+        $pending = Session::get($key);
+        if (!is_array($pending) || ($pending['exp'] ?? 0) < time()) {
+            Session::set($key, null);
+            Session::flash('error', 'That code has expired. Start the deletion again.');
+            Response::redirect('/samples/' . $id);
+        }
+
+        // Cap attempts so a code can't be brute-forced.
+        $tries = (int) ($pending['tries'] ?? 0) + 1;
+        if ($tries > 5) {
+            Session::set($key, null);
+            Session::flash('error', 'Too many incorrect codes. Start the deletion again.');
+            Response::redirect('/samples/' . $id);
+        }
+
+        $entered = preg_replace('/\D/', '', (string) Request::post('code', ''));
+        if (!hash_equals((string) $pending['hash'], hash('sha256', (string) $entered))) {
+            $pending['tries'] = $tries;
+            Session::set($key, $pending);
+            Session::flash('error', 'That code is not correct. ' . (5 - $tries + 1) . ' attempt(s) left.');
+            Response::redirect('/samples/' . $id . '/delete');
+        }
+
+        // Code good - delete the sample, its stored PDF upload and cascade.
         $path = Config::get('paths.uploads') . '/' . basename((string) $sample['stored_name']);
         if (is_file($path)) {
             @unlink($path);
         }
-
-        $repo->delete((int) $sample['id']);
-        AuditService::log('sample_deleted', 'sample', (int) $sample['id']);
+        $repo->delete($id);
+        Session::set($key, null);
+        AuditService::log('sample_deleted', 'sample', $id, 'confirmed by emailed code');
 
         Session::flash('success', 'Sample deleted.');
         Response::redirect('/samples');
+    }
+
+    private function maskEmail(string $email): string
+    {
+        if (!str_contains($email, '@')) {
+            return 'your email address';
+        }
+        [$local, $domain] = explode('@', $email, 2);
+        $shown = $local === '' ? '' : $local[0] . str_repeat('*', max(1, mb_strlen($local) - 1));
+        return $shown . '@' . $domain;
     }
 }

@@ -282,10 +282,19 @@ foreach (['wear_metals', 'contamination', 'fluid_properties'] as $group) {
         <div class="card-body">
             <div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;">
                 <button type="submit" name="action" value="save" class="btn">Save draft</button>
-                <button type="submit" name="action" value="approve" class="btn btn-primary">Approve</button>
-                <button type="submit" name="action" value="release" class="btn btn-accent">Approve and release</button>
+                <?php if (($report['status'] ?? '') !== 'released'): ?>
+                    <button type="submit" name="action" value="approve" class="btn btn-primary">Approve</button>
+                    <button type="submit" name="action" value="release" class="btn btn-accent">Approve and release</button>
+                <?php else: ?>
+                    <span class="badge badge--ok" style="align-self:center;">Released</span>
+                <?php endif; ?>
                 <a href="/reports" class="btn">Cancel</a>
             </div>
+            <?php if (($report['status'] ?? '') === 'released'): ?>
+                <p class="tiny muted mt-2 mb-0">
+                    This report is already released. To change it, withdraw it from the report page first.
+                </p>
+            <?php endif; ?>
             <p class="tiny muted mt-2 mb-0">
                 Approving records you as the reviewer. Releasing also makes the report
                 visible to the client's own login.

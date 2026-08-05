@@ -254,6 +254,13 @@ final class ReportController
 
         $action = (string) Request::post('action', 'save');
 
+        // A released report cannot be approved or released again - it must be
+        // withdrawn first. Ignore those actions (the buttons are hidden too).
+        if (($report['status'] ?? '') === 'released' && in_array($action, ['approve', 'release'], true)) {
+            $action = 'save';
+            Session::flash('warning', 'This report is already released. Withdraw it first to make changes.');
+        }
+
         if ($action === 'approve') {
             $repo->setStatus((int) $report['id'], 'approved', Auth::id());
             AuditService::log('report_approved', 'report', (int) $report['id']);

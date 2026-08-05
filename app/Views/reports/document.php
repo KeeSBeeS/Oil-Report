@@ -358,7 +358,7 @@ $section = static function (array $rows, string $heading) use ($e, $fmt): void {
             </div>
         </td>
         <td align="right" width="45%">
-            <div class="doc-title">Used Oil Analysis Report</div>
+            <div class="doc-title">Oil Analysis Report</div>
             <div class="doc-no">
                 Report <?= $e($report['report_no'] ?? ('#' . $report['id'])) ?>
                 &nbsp;&middot;&nbsp; Issued <?= $e(date('j F Y')) ?>

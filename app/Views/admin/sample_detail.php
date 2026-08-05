@@ -78,9 +78,9 @@ $processing = in_array($sample['status'], ['queued','processing','uploaded','ext
             </form>
             <?php if (Auth::isAdmin()): ?>
                 <form method="post" action="/samples/<?= (int) $sample['id'] ?>/delete" class="inline"
-                      data-confirm="Delete this sample, its report and the stored PDF? This cannot be undone.">
+                      data-confirm="Email a confirmation code to delete this sample? You'll enter the code on the next screen.">
                     <?= Csrf::field() ?>
-                    <button type="submit" class="btn btn-danger">Delete sample</button>
+                    <button type="submit" class="btn btn-danger">Delete sample…</button>
                 </form>
             <?php endif; ?>
         </div>

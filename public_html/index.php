@@ -62,7 +62,9 @@ $router->post('/samples/upload',         [SampleController::class, 'upload']);
 $router->get('/samples/{id}',            [SampleController::class, 'show']);
 $router->get('/samples/{id}/file',       [SampleController::class, 'download']);
 $router->post('/samples/{id}/retry',     [SampleController::class, 'retry']);
-$router->post('/samples/{id}/delete',    [SampleController::class, 'delete']);
+$router->post('/samples/{id}/delete',          [SampleController::class, 'requestDelete']);
+$router->get('/samples/{id}/delete',           [SampleController::class, 'confirmDeleteForm']);
+$router->post('/samples/{id}/delete/confirm',  [SampleController::class, 'confirmDelete']);
 
 // Reports
 $router->get('/reports',                 [ReportController::class, 'index']);
