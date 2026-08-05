@@ -331,8 +331,10 @@ $section = static function (array $rows, string $heading) use ($e, $fmt): void {
 <table class="head">
     <tr>
         <td class="logo" width="55%">
+            <?php $logoH = max(16, min(90, (int) ($settings['report_logo_height'] ?? 40))); ?>
             <?php if ($headLogo): ?>
-                <img src="<?= $e($headLogo) ?>" alt="">
+                <img src="<?= $e($headLogo) ?>" alt=""
+                     style="max-height:<?= $logoH ?>px;width:auto;max-width:60mm;">
             <?php endif; ?>
             <div class="company-name"><?= $e($settings['company_name'] ?? 'Oil Analysis Services') ?></div>
             <div class="company-line">

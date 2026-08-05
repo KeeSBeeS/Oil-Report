@@ -28,6 +28,23 @@ final class Config
         return $value;
     }
 
+    /** Set a value by dot path, creating nested arrays as needed. */
+    public static function set(string $key, mixed $value): void
+    {
+        $segments = explode('.', $key);
+        $ref = &self::$items;
+        foreach ($segments as $i => $segment) {
+            if ($i === array_key_last($segments)) {
+                $ref[$segment] = $value;
+                return;
+            }
+            if (!isset($ref[$segment]) || !is_array($ref[$segment])) {
+                $ref[$segment] = [];
+            }
+            $ref = &$ref[$segment];
+        }
+    }
+
     public static function all(): array
     {
         return self::$items;

@@ -34,22 +34,45 @@ final class SettingsController
         Auth::requireAdmin();
         Csrf::verifyOrDie();
 
+        // Plain text settings (checkboxes handled below).
         $allowed = [
             'company_name', 'company_email', 'company_phone', 'company_phone2',
             'company_website', 'company_address1', 'company_address2', 'company_address3',
-            'report_prefix', 'require_review', 'ai_model', 'report_footer',
+            'report_prefix', 'report_footer',
+            // AI
+            'ai_provider', 'openai_model', 'anthropic_model',
+            // Email
+            'mail_method', 'mail_from_email', 'mail_from_name',
+            'smtp_host', 'smtp_port', 'smtp_user', 'smtp_encryption',
         ];
-
         foreach ($allowed as $key) {
-            if (!array_key_exists($key, $_POST)) {
-                // Unchecked checkboxes do not post at all.
-                if ($key === 'require_review') {
-                    $this->set($key, '0');
-                }
-                continue;
+            if (array_key_exists($key, $_POST)) {
+                $this->set($key, (string) Request::post($key, ''));
             }
-            $value = $key === 'require_review' ? '1' : (string) Request::post($key, '');
-            $this->set($key, $value);
+        }
+
+        // Constrained / validated values.
+        $provider = (string) Request::post('ai_provider', 'openai');
+        $this->set('ai_provider', in_array($provider, ['openai', 'anthropic'], true) ? $provider : 'openai');
+
+        $method = (string) Request::post('mail_method', 'mail');
+        $this->set('mail_method', in_array($method, ['mail', 'smtp'], true) ? $method : 'mail');
+
+        // Logo height on the report PDF (px), clamped to a sensible range.
+        $logoH = (int) Request::post('report_logo_height', 40);
+        $this->set('report_logo_height', (string) max(16, min(90, $logoH)));
+
+        // Checkboxes: they only post when ticked, so write 0/1 explicitly.
+        $this->set('require_review', isset($_POST['require_review']) ? '1' : '0');
+        $this->set('mail_enabled',   isset($_POST['mail_enabled'])   ? '1' : '0');
+
+        // Secrets: only overwrite when a new value is entered, so re-saving the
+        // page with the masked placeholder never blanks a stored key/password.
+        foreach (['openai_api_key', 'anthropic_api_key', 'smtp_pass'] as $secret) {
+            $val = trim((string) Request::post($secret, ''));
+            if ($val !== '') {
+                $this->set($secret, $val);
+            }
         }
 
         // Platform logo: optional image, shown on generated report PDFs. Stored

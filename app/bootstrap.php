@@ -58,3 +58,50 @@ if (is_file($composer)) {
 // Container-lite: share config + PDO
 // ---------------------------------------------------------------------
 \App\Core\Config::load($config);
+
+// ---------------------------------------------------------------------
+// Overlay admin-editable settings (Settings page) on top of config.php.
+// The DB is authoritative for these when set; config.php stays the fallback.
+// Guarded so a fresh install (no DB / no settings table yet) still boots.
+// ---------------------------------------------------------------------
+(static function (): void {
+    try {
+        $rows = \App\Core\Database::select('SELECT key_name, value FROM settings');
+    } catch (\Throwable $e) {
+        return; // DB not ready - use config.php values only
+    }
+
+    $s = [];
+    foreach ($rows as $r) {
+        $s[$r['key_name']] = (string) $r['value'];
+    }
+
+    // Only overlay a value when the admin actually set something, so an empty
+    // field never wipes out a working config.php fallback.
+    $put = static function (string $dbKey, string $cfgKey) use ($s): void {
+        if (isset($s[$dbKey]) && trim($s[$dbKey]) !== '') {
+            \App\Core\Config::set($cfgKey, $s[$dbKey]);
+        }
+    };
+
+    $put('ai_provider',      'ai.provider');
+    $put('openai_api_key',   'openai.api_key');
+    $put('openai_model',     'openai.model');
+    $put('anthropic_api_key','anthropic.api_key');
+    $put('anthropic_model',  'anthropic.model');
+
+    $put('mail_method',      'mail.method');
+    $put('mail_from_email',  'mail.from_email');
+    $put('mail_from_name',   'mail.from_name');
+    $put('smtp_host',        'mail.smtp.host');
+    $put('smtp_user',        'mail.smtp.user');
+    $put('smtp_pass',        'mail.smtp.pass');
+    $put('smtp_encryption',  'mail.smtp.encryption');
+    if (isset($s['smtp_port']) && $s['smtp_port'] !== '') {
+        \App\Core\Config::set('mail.smtp.port', (int) $s['smtp_port']);
+    }
+    // Booleans are explicit (the checkbox always writes 0 or 1).
+    if (isset($s['mail_enabled'])) {
+        \App\Core\Config::set('mail.enabled', $s['mail_enabled'] === '1');
+    }
+})();
