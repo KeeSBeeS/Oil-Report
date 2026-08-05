@@ -118,8 +118,22 @@ final class ReportRenderer
             . '<td align="right">Page {PAGENO} of {nbpg}</td></tr></table>'
         );
 
-        $mpdf->WriteHTML($html);
-        $mpdf->Output($path, \Mpdf\Output\Destination::FILE);
+        // mPDF parses the whole document with PCRE. A large report (long tables,
+        // or an embedded letterhead) can exceed the default pcre.backtrack_limit
+        // of 1,000,000 and make WriteHTML() throw. Raise the limits for this
+        // render; the input is our own trusted HTML, so this is safe.
+        $backtrack = ini_get('pcre.backtrack_limit');
+        $recursion = ini_get('pcre.recursion_limit');
+        ini_set('pcre.backtrack_limit', '50000000');
+        ini_set('pcre.recursion_limit', '50000000');
+
+        try {
+            $mpdf->WriteHTML($html);
+            $mpdf->Output($path, \Mpdf\Output\Destination::FILE);
+        } finally {
+            if ($backtrack !== false) { ini_set('pcre.backtrack_limit', $backtrack); }
+            if ($recursion !== false) { ini_set('pcre.recursion_limit', $recursion); }
+        }
     }
 
     private function renderWithDompdf(string $html, string $path): void
@@ -147,15 +161,28 @@ final class ReportRenderer
      */
     private function letterheadDataUri(array $report): ?string
     {
-        return $this->imageDataUri($report['letterhead_path'] ?? null);
+        // Full page width - allow a bit more resolution.
+        return $this->imageDataUri($report['letterhead_path'] ?? null, 1400);
     }
 
     private function logoDataUri(array $report): ?string
     {
-        return $this->imageDataUri($report['logo_path'] ?? null);
+        return $this->imageDataUri($report['logo_path'] ?? null, 700);
     }
 
-    private function imageDataUri(?string $name): ?string
+    /**
+     * Return an image as a base64 data URI, downscaled if it is large.
+     *
+     * Letterheads and logos are embedded inline in the report HTML. A high-
+     * resolution image turns into a multi-megabyte base64 string, which both
+     * bloats the PDF and pushes the HTML past PHP's pcre.backtrack_limit so
+     * mPDF cannot parse it. Downscaling to a sensible print width (and re-
+     * encoding) keeps the payload small. Falls back to the raw bytes when GD is
+     * unavailable or the image is already small.
+     *
+     * @param int $maxWidth largest width to keep, in pixels
+     */
+    private function imageDataUri(?string $name, int $maxWidth = 1000): ?string
     {
         if (!$name) {
             return null;
@@ -168,11 +195,64 @@ final class ReportRenderer
         if ($info === false) {
             return null;
         }
+
+        $downscaled = $this->downscaleImage($path, (int) $info[0], (int) $info[1], $maxWidth);
+        if ($downscaled !== null) {
+            return $downscaled;
+        }
+
         $data = @file_get_contents($path);
         if ($data === false) {
             return null;
         }
         return 'data:' . $info['mime'] . ';base64,' . base64_encode($data);
+    }
+
+    /**
+     * Re-encode an image at most $maxWidth wide. Returns a data URI, or null to
+     * signal "use the original bytes" (GD missing, image already small, or any
+     * failure - never throws, so a dodgy image can't break the whole render).
+     */
+    private function downscaleImage(string $path, int $width, int $height, int $maxWidth): ?string
+    {
+        if (!function_exists('imagecreatefromstring') || $width <= 0 || $height <= 0) {
+            return null;
+        }
+        // Only worth it when the image is actually oversized, or heavy on disk.
+        if ($width <= $maxWidth && (int) @filesize($path) < 400 * 1024) {
+            return null;
+        }
+
+        $bytes = @file_get_contents($path);
+        if ($bytes === false) {
+            return null;
+        }
+        $src = @imagecreatefromstring($bytes);
+        if ($src === false) {
+            return null;
+        }
+
+        $newW = min($width, $maxWidth);
+        $newH = (int) max(1, round($height * ($newW / $width)));
+
+        $dst = imagecreatetruecolor($newW, $newH);
+        // Preserve PNG transparency.
+        imagealphablending($dst, false);
+        imagesavealpha($dst, true);
+        imagecopyresampled($dst, $src, 0, 0, 0, 0, $newW, $newH, $width, $height);
+
+        ob_start();
+        // PNG keeps transparency for logos; the file stays modest at this width.
+        $ok = imagepng($dst, null, 6);
+        $out = ob_get_clean();
+
+        imagedestroy($src);
+        imagedestroy($dst);
+
+        if (!$ok || $out === '' || $out === false) {
+            return null;
+        }
+        return 'data:image/png;base64,' . base64_encode($out);
     }
 
     /** @return array<string,string> */
