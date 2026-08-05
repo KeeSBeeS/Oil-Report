@@ -1,0 +1,86 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Repositories;
+
+use App\Core\AccessScope;
+use App\Core\Database;
+
+/**
+ * The permission matrix store. One row per (user, node) grant.
+ */
+final class AccessGrantRepository
+{
+    /** Raw grant rows for a user. */
+    public function forUser(int $userId): array
+    {
+        return Database::select(
+            'SELECT scope_type, scope_id, access_level
+               FROM access_grants WHERE user_id = ? ORDER BY scope_type, scope_id',
+            [$userId]
+        );
+    }
+
+    /**
+     * Resolve a user's grants into an AccessScope (three id-lists by tier).
+     */
+    public function scopeForUser(int $userId): AccessScope
+    {
+        $rows = $this->forUser($userId);
+        $clients = $sites = $units = [];
+        foreach ($rows as $r) {
+            $id = (int) $r['scope_id'];
+            switch ($r['scope_type']) {
+                case 'client': $clients[] = $id; break;
+                case 'site':   $sites[]   = $id; break;
+                case 'unit':   $units[]   = $id; break;
+            }
+        }
+        return new AccessScope($clients, $sites, $units);
+    }
+
+    /** True when the user has at least one grant. */
+    public function hasAny(int $userId): bool
+    {
+        return Database::selectOne(
+            'SELECT 1 FROM access_grants WHERE user_id = ? LIMIT 1',
+            [$userId]
+        ) !== null;
+    }
+
+    /**
+     * Replace a user's entire grant set with the supplied nodes, atomically.
+     *
+     * @param array<int,array{type:string,id:int}> $nodes
+     */
+    public function replaceForUser(int $userId, array $nodes, ?int $grantedBy): void
+    {
+        Database::transaction(function () use ($userId, $nodes, $grantedBy) {
+            Database::execute('DELETE FROM access_grants WHERE user_id = ?', [$userId]);
+
+            $seen = [];
+            foreach ($nodes as $n) {
+                $type = $n['type'] ?? '';
+                $id   = (int) ($n['id'] ?? 0);
+                if (!in_array($type, ['client', 'site', 'unit'], true) || $id <= 0) {
+                    continue;
+                }
+                $key = $type . ':' . $id;
+                if (isset($seen[$key])) {
+                    continue;
+                }
+                $seen[$key] = true;
+                Database::execute(
+                    'INSERT INTO access_grants (user_id, scope_type, scope_id, access_level, granted_by)
+                     VALUES (?, ?, ?, ?, ?)',
+                    [$userId, $type, $id, 'view', $grantedBy]
+                );
+            }
+        });
+    }
+
+    public function deleteForUser(int $userId): void
+    {
+        Database::execute('DELETE FROM access_grants WHERE user_id = ?', [$userId]);
+    }
+}

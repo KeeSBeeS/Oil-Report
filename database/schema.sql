@@ -27,8 +27,33 @@ CREATE TABLE `clients` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
+-- sites: a client's physical locations (may span provinces / countries)
+-- Every unit/asset belongs to one site.
+-- ---------------------------------------------------------------------
+DROP TABLE IF EXISTS `sites`;
+CREATE TABLE `sites` (
+  `id`           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `client_id`    INT UNSIGNED NOT NULL,
+  `name`         VARCHAR(160) NOT NULL,
+  `code`         VARCHAR(40)  DEFAULT NULL COMMENT 'optional short site code',
+  `country`      VARCHAR(80)  DEFAULT NULL,
+  `region`       VARCHAR(120) DEFAULT NULL COMMENT 'province / state',
+  `city`         VARCHAR(120) DEFAULT NULL,
+  `address`      TEXT         DEFAULT NULL,
+  `is_active`    TINYINT(1)   NOT NULL DEFAULT 1,
+  `created_at`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_site_name_per_client` (`client_id`,`name`),
+  KEY `idx_sites_client` (`client_id`),
+  CONSTRAINT `fk_sites_client` FOREIGN KEY (`client_id`)
+    REFERENCES `clients` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
 -- users: admin / analyst / client_user
--- client_user rows MUST have client_id set (tenancy key)
+-- Access for client_user is driven by access_grants (see below); the
+-- legacy client_id pin is kept as a primary-client hint and fallback.
 -- ---------------------------------------------------------------------
 DROP TABLE IF EXISTS `users`;
 CREATE TABLE `users` (
@@ -81,6 +106,7 @@ DROP TABLE IF EXISTS `assets`;
 CREATE TABLE `assets` (
   `id`             INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `client_id`      INT UNSIGNED NOT NULL,
+  `site_id`        INT UNSIGNED DEFAULT NULL COMMENT 'sites.id - which location',
   `tag`            VARCHAR(80)  NOT NULL COMMENT 'client-side unit number',
   `description`    VARCHAR(255) DEFAULT NULL,
   `manufacturer`   VARCHAR(120) DEFAULT NULL,
@@ -97,8 +123,11 @@ CREATE TABLE `assets` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uniq_asset_tag_per_client` (`client_id`,`tag`),
   KEY `idx_assets_app` (`application`),
+  KEY `idx_assets_site` (`site_id`),
   CONSTRAINT `fk_assets_client` FOREIGN KEY (`client_id`)
-    REFERENCES `clients` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+    REFERENCES `clients` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_assets_site` FOREIGN KEY (`site_id`)
+    REFERENCES `sites` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
@@ -109,6 +138,7 @@ DROP TABLE IF EXISTS `samples`;
 CREATE TABLE `samples` (
   `id`              INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `client_id`       INT UNSIGNED NOT NULL,
+  `site_id`         INT UNSIGNED DEFAULT NULL COMMENT 'denormalised from asset for scope filtering',
   `asset_id`        INT UNSIGNED DEFAULT NULL,
   `uploaded_by`     INT UNSIGNED DEFAULT NULL,
   `lab_name`        VARCHAR(120) DEFAULT NULL,
@@ -131,11 +161,14 @@ CREATE TABLE `samples` (
   `updated_at`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_samples_client` (`client_id`),
+  KEY `idx_samples_site` (`site_id`),
   KEY `idx_samples_asset` (`asset_id`),
   KEY `idx_samples_status` (`status`),
   KEY `idx_samples_hash` (`file_sha256`),
   CONSTRAINT `fk_samples_client` FOREIGN KEY (`client_id`)
     REFERENCES `clients` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_samples_site` FOREIGN KEY (`site_id`)
+    REFERENCES `sites` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_samples_asset` FOREIGN KEY (`asset_id`)
     REFERENCES `assets` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_samples_user` FOREIGN KEY (`uploaded_by`)
@@ -266,6 +299,32 @@ CREATE TABLE `audit_log` (
   KEY `idx_audit_user` (`user_id`),
   KEY `idx_audit_entity` (`entity`,`entity_id`),
   KEY `idx_audit_created` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------
+-- access_grants: hierarchical permission matrix.
+-- Each row grants a user access to everything under one node. Inheritance
+-- is downward: a client grant covers all its sites/units/samples, a site
+-- grant all its units/samples, a unit grant that unit + its samples.
+-- Staff (admin/analyst) ignore this table - they see everything.
+-- ---------------------------------------------------------------------
+DROP TABLE IF EXISTS `access_grants`;
+CREATE TABLE `access_grants` (
+  `id`           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id`      INT UNSIGNED NOT NULL,
+  `scope_type`   ENUM('client','site','unit') NOT NULL,
+  `scope_id`     INT UNSIGNED NOT NULL COMMENT 'clients.id / sites.id / assets.id',
+  `access_level` ENUM('view','manage') NOT NULL DEFAULT 'view',
+  `granted_by`   INT UNSIGNED DEFAULT NULL,
+  `created_at`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_grant` (`user_id`,`scope_type`,`scope_id`),
+  KEY `idx_grant_user` (`user_id`),
+  KEY `idx_grant_node` (`scope_type`,`scope_id`),
+  CONSTRAINT `fk_grant_user` FOREIGN KEY (`user_id`)
+    REFERENCES `users` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_grant_grantor` FOREIGN KEY (`granted_by`)
+    REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------

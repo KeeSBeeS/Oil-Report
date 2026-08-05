@@ -11,6 +11,7 @@ require dirname(__DIR__) . '/app/bootstrap.php';
 use App\Controllers\AssetController;
 use App\Controllers\AuthController;
 use App\Controllers\ClientController;
+use App\Controllers\SiteController;
 use App\Controllers\DashboardController;
 use App\Controllers\ReportController;
 use App\Controllers\SampleController;
@@ -87,6 +88,14 @@ $router->get('/units/{id}/edit',    [AssetController::class, 'edit']);
 $router->get('/units/{id}/trend',   [AssetController::class, 'trend']);
 $router->post('/units/{id}',        [AssetController::class, 'update']);
 $router->post('/units/{id}/delete', [AssetController::class, 'delete']);
+
+// Sites (locations within a client)
+$router->get('/sites',              [SiteController::class, 'index']);
+$router->get('/sites/new',          [SiteController::class, 'create']);
+$router->post('/sites',             [SiteController::class, 'store']);
+$router->get('/sites/{id}/edit',    [SiteController::class, 'edit']);
+$router->post('/sites/{id}',        [SiteController::class, 'update']);
+$router->post('/sites/{id}/delete', [SiteController::class, 'delete']);
 
 // Users
 $router->get('/users',              [UserController::class, 'index']);

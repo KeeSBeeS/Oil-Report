@@ -70,6 +70,16 @@ Then in **phpMyAdmin**, select the database and import in this order:
 1. `database/schema.sql`
 2. `database/seed.sql`
 
+**Upgrading an existing database** (already has clients/units/samples): do **not**
+re-import `schema.sql` (it drops tables). Instead import the migration once:
+
+- `database/migrations/2026_08_05_hierarchy_permissions.sql`
+
+It adds the `sites` table, `site_id` columns, and the `access_grants` permission
+matrix, creates a "Main Site" per client, attaches existing units/samples to it,
+and converts each existing client user into a whole-client access grant so nobody
+loses access.
+
 ### 3. Configure
 
 ```bash
@@ -162,6 +172,52 @@ Direction matters:
 - `band` — flag outside a range
 
 ---
+
+## Organisational structure & access control
+
+The data is organised as a strict hierarchy:
+
+```
+Client
+└── Site            (a location - may span provinces or countries)
+    └── Unit        (equipment; carries the application/limit set)
+        └── Sample  (one lab PDF → test results, report, images, recommendations, trends)
+```
+
+A client can have many sites; a site can have many units; every sample belongs to
+a unit, and its report, results and trend data are reached only through that unit.
+
+### The permission matrix
+
+An administrator grants a user access at **one of three levels**, and access
+**inherits downward**:
+
+| Grant at… | The user can see… |
+|---|---|
+| **Client** | every site, unit and sample under that client |
+| **Site** | every unit and sample at that site |
+| **Unit** | that unit and its samples only |
+
+Grants are managed from **Users → (edit a user) → Access**: a collapsible
+Client → Site → Unit tree of checkboxes. Ticking a higher level automatically
+covers everything beneath it. A user may hold several grants — even across
+different clients — and their visible data is the union. Leaving the tree empty
+falls back to the user's *primary client*.
+
+How it is enforced:
+
+- Grants live in `access_grants` (one row per granted node). At request time
+  `Auth::accessScope()` resolves a user's grants into an `AccessScope` — three
+  id-lists (clients, sites, units).
+- **Enforcement is in the repository layer, never in controllers.** Every scoped
+  query ANDs a single predicate built by `AccessScope::predicate()`:
+  `client_id IN (…) OR site_id IN (…) OR asset_id IN (…)`. Downward inheritance is
+  automatic — a client grant matches every row of that client regardless of site
+  or unit. A user with no grants matches nothing (fails closed, never open).
+- **Staff stay global.** Admins and analysts have no `AccessScope` (null) and see
+  every client, exactly as before. Client users only ever see *released* reports.
+- Each grant carries an `access_level` (`view` today) so a future "manage"
+  capability can be added without a schema change.
 
 ## Security notes
 

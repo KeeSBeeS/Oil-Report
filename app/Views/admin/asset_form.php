@@ -1,8 +1,10 @@
 <?php use App\Core\View; use App\Core\Csrf;
-/** @var ?array $asset @var array $clients @var array $applications @var array $history */
+/** @var ?array $asset @var array $clients @var array $sites @var array $applications @var array $history */
 $isNew  = $asset === null;
 $action = $isNew ? '/units' : '/units/' . (int) $asset['id'];
 $history = $history ?? [];
+$sites   = $sites ?? [];
+$currentSite = (int) ($asset['site_id'] ?? 0);
 ?>
 
 <div class="page-head">
@@ -32,11 +34,29 @@ $history = $history ?? [];
                     </select>
                 </div>
                 <div class="field">
+                    <label for="site_id">Site</label>
+                    <select id="site_id" name="site_id" data-current="<?= $currentSite ?>">
+                        <option value="">— No site —</option>
+                        <?php foreach ($sites as $s): ?>
+                            <option value="<?= (int) $s['id'] ?>"
+                                    data-client="<?= (int) $s['client_id'] ?>"
+                                <?= $currentSite === (int) $s['id'] ? 'selected' : '' ?>>
+                                <?= View::e($s['name']) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                    <p class="hint">Which location this unit is at. Add sites under <a href="/sites">Sites</a>.</p>
+                </div>
+            </div>
+
+            <div class="grid-2">
+                <div class="field">
                     <label for="tag">Unit tag</label>
                     <input type="text" id="tag" name="tag" required
                            value="<?= View::e($asset['tag'] ?? '') ?>" placeholder="e.g. EX-204">
                     <p class="hint">Must be unique for this client.</p>
                 </div>
+                <div class="field"></div>
             </div>
 
             <div class="field">
@@ -115,6 +135,27 @@ $history = $history ?? [];
         </form>
     </div>
 </div>
+
+<script>
+// Show only the sites belonging to the currently selected client.
+(function () {
+    var client = document.getElementById('client_id');
+    var site   = document.getElementById('site_id');
+    if (!client || !site) return;
+    function sync() {
+        var cid = client.value;
+        var keep = site.getAttribute('data-current');
+        Array.prototype.forEach.call(site.options, function (o) {
+            if (!o.value) return; // the "no site" option
+            var match = o.getAttribute('data-client') === cid;
+            o.hidden = !match;
+            if (!match && o.selected) { site.value = ''; }
+        });
+    }
+    client.addEventListener('change', sync);
+    sync();
+})();
+</script>
 
 <?php if (!$isNew && !empty($history)): ?>
     <div class="card">

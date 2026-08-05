@@ -10,7 +10,10 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Core\Session;
 use App\Core\View;
+use App\Repositories\AccessGrantRepository;
+use App\Repositories\AssetRepository;
 use App\Repositories\ClientRepository;
+use App\Repositories\SiteRepository;
 use App\Repositories\UserRepository;
 use App\Services\AuditService;
 
@@ -27,10 +30,10 @@ final class UserController
     public function create(): void
     {
         Auth::requireAdmin();
-        View::render('admin/user_form', [
+        View::render('admin/user_form', array_merge([
             'user'    => null,
             'clients' => (new ClientRepository())->all(),
-        ], 'Add a user');
+        ], $this->permissionData(null)), 'Add a user');
     }
 
     public function store(): void
@@ -86,6 +89,8 @@ final class UserController
             'must_change_pw' => isset($_POST['must_change_pw']) ? 1 : 0,
         ]);
 
+        $this->saveGrants($id, $role, $clientId);
+
         AuditService::log('user_created', 'user', $id, $email . ' role=' . $role);
         Session::flash('success', 'User added. Share the password with them over a secure channel.');
         Response::redirect('/users');
@@ -100,10 +105,10 @@ final class UserController
             Response::abort(404, 'That user does not exist.');
         }
 
-        View::render('admin/user_form', [
+        View::render('admin/user_form', array_merge([
             'user'    => $user,
             'clients' => (new ClientRepository())->all(),
-        ], 'Edit ' . $user['full_name']);
+        ], $this->permissionData((int) $user['id'])), 'Edit ' . $user['full_name']);
     }
 
     public function update(array $params): void
@@ -169,9 +174,106 @@ final class UserController
             AuditService::log('user_password_reset', 'user', (int) $user['id']);
         }
 
+        $this->saveGrants((int) $user['id'], $role, $clientId);
+
         AuditService::log('user_updated', 'user', (int) $user['id']);
         Session::flash('success', 'User saved.');
         Response::redirect('/users');
+    }
+
+    /**
+     * Persist the permission matrix for a user.
+     *
+     * Staff (admin/analyst) are global, so any grants are cleared. For a client
+     * user we store exactly the nodes ticked in the matrix; if none were ticked
+     * we fall back to a single whole-client grant for their home client, so a
+     * client user is never left able to see nothing.
+     */
+    private function saveGrants(int $userId, string $role, ?int $clientId): void
+    {
+        $grants = new AccessGrantRepository();
+
+        if ($role !== Auth::ROLE_CLIENT) {
+            $grants->deleteForUser($userId);
+            return;
+        }
+
+        $nodes = $this->collectGrantNodes();
+        if ($nodes === [] && $clientId) {
+            $nodes = [['type' => 'client', 'id' => $clientId]];
+        }
+        $grants->replaceForUser($userId, $nodes, Auth::id());
+    }
+
+    /**
+     * Read and validate the ticked matrix nodes from the request.
+     *
+     * Each checkbox submits "type:id" (e.g. "site:12"). Only nodes that exist
+     * are kept, so a stale form can never create an orphan grant.
+     *
+     * @return array<int,array{type:string,id:int}>
+     */
+    private function collectGrantNodes(): array
+    {
+        $raw = $_POST['grants'] ?? [];
+        if (!is_array($raw)) {
+            return [];
+        }
+
+        $validClients = $this->idSet((new ClientRepository())->all());
+        $validSites   = $this->idSet((new SiteRepository())->allBrief());
+        $validUnits   = $this->idSet((new AssetRepository())->forClient(null, null));
+
+        $nodes = [];
+        foreach ($raw as $token) {
+            if (!is_string($token) || !str_contains($token, ':')) {
+                continue;
+            }
+            [$type, $idStr] = explode(':', $token, 2);
+            $id = (int) $idStr;
+            if ($id <= 0) {
+                continue;
+            }
+            $ok = ($type === 'client' && isset($validClients[$id]))
+                || ($type === 'site'   && isset($validSites[$id]))
+                || ($type === 'unit'   && isset($validUnits[$id]));
+            if ($ok) {
+                $nodes[] = ['type' => $type, 'id' => $id];
+            }
+        }
+        return $nodes;
+    }
+
+    /** @return array<int,true> id => true lookup from rows with an 'id' column */
+    private function idSet(array $rows): array
+    {
+        $out = [];
+        foreach ($rows as $r) {
+            $out[(int) $r['id']] = true;
+        }
+        return $out;
+    }
+
+    /**
+     * Build the data the permission matrix needs: the full client -> site ->
+     * unit tree, plus the set of nodes this user is already granted.
+     *
+     * @return array{sites:array,units:array,grantSet:array<string,bool>}
+     */
+    private function permissionData(?int $userId): array
+    {
+        $grantSet = [];
+        if ($userId !== null) {
+            foreach ((new AccessGrantRepository())->forUser($userId) as $g) {
+                $grantSet[$g['scope_type'] . ':' . (int) $g['scope_id']] = true;
+            }
+        }
+
+        return [
+            'sites'    => (new SiteRepository())->allBrief(),
+            'units'    => (new AssetRepository())->forClient(null, null),
+            'grantSet' => $grantSet,
+        ];
     }
 
     public function delete(array $params): void

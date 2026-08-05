@@ -3,39 +3,49 @@ declare(strict_types=1);
 
 namespace App\Repositories;
 
+use App\Core\AccessScope;
 use App\Core\Database;
 
 final class AssetRepository
 {
-    /** @param int|null $scope null = staff sees all; int = pinned client */
-    public function forClient(?int $clientId, ?int $scope): array
+    /**
+     * @param int|null         $clientId optional staff filter by client
+     * @param AccessScope|null  $scope    null = staff sees all; else granted nodes
+     */
+    public function forClient(?int $clientId, ?AccessScope $scope): array
     {
-        $sql    = 'SELECT a.*, c.name AS client_name
+        $sql    = 'SELECT a.*, c.name AS client_name, st.name AS site_name
                      FROM assets a
                      JOIN clients c ON c.id = a.client_id
+                LEFT JOIN sites   st ON st.id = a.site_id
                     WHERE 1 = 1';
         $params = [];
 
         if ($scope !== null) {
-            $sql .= ' AND a.client_id = ?';
-            $params[] = $scope;
-        } elseif ($clientId !== null) {
+            [$pred, $p] = $scope->predicate('a.client_id', 'a.site_id', 'a.id');
+            $sql .= ' AND ' . $pred;
+            $params = array_merge($params, $p);
+        }
+        if ($clientId !== null) {
             $sql .= ' AND a.client_id = ?';
             $params[] = $clientId;
         }
 
-        return Database::select($sql . ' ORDER BY c.name, a.tag', $params);
+        return Database::select($sql . ' ORDER BY c.name, st.name, a.tag', $params);
     }
 
-    public function find(int $id, ?int $scope): ?array
+    public function find(int $id, ?AccessScope $scope): ?array
     {
-        $sql    = 'SELECT a.*, c.name AS client_name
-                     FROM assets a JOIN clients c ON c.id = a.client_id
+        $sql    = 'SELECT a.*, c.name AS client_name, st.name AS site_name
+                     FROM assets a
+                     JOIN clients c ON c.id = a.client_id
+                LEFT JOIN sites   st ON st.id = a.site_id
                     WHERE a.id = ?';
         $params = [$id];
         if ($scope !== null) {
-            $sql .= ' AND a.client_id = ?';
-            $params[] = $scope;
+            [$pred, $p] = $scope->predicate('a.client_id', 'a.site_id', 'a.id');
+            $sql .= ' AND ' . $pred;
+            $params = array_merge($params, $p);
         }
         return Database::selectOne($sql, $params);
     }
@@ -44,11 +54,12 @@ final class AssetRepository
     {
         return Database::insert(
             'INSERT INTO assets
-                (client_id, tag, description, manufacturer, model, application,
+                (client_id, site_id, tag, description, manufacturer, model, application,
                  component_type, oil_type, oil_grade, sump_capacity_l, is_active)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 (int) $d['client_id'],
+                ($d['site_id'] ?? null) ?: null,
                 $d['tag'],
                 $d['description'] ?: null,
                 $d['manufacturer'] ?: null,
@@ -66,11 +77,12 @@ final class AssetRepository
     public function update(int $id, array $d): void
     {
         Database::execute(
-            'UPDATE assets SET tag = ?, description = ?, manufacturer = ?, model = ?,
+            'UPDATE assets SET site_id = ?, tag = ?, description = ?, manufacturer = ?, model = ?,
                     application = ?, component_type = ?, oil_type = ?, oil_grade = ?,
                     sump_capacity_l = ?, is_active = ?
               WHERE id = ?',
             [
+                ($d['site_id'] ?? null) ?: null,
                 $d['tag'],
                 $d['description'] ?: null,
                 $d['manufacturer'] ?: null,

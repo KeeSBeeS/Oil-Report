@@ -45,6 +45,7 @@ $nav = static function (string $href, string $label) use ($path): string {
             <?= $nav('/units', 'Units') ?>
             <?php if (Auth::isStaff()): ?>
                 <?= $nav('/clients', 'Clients') ?>
+                <?= $nav('/sites', 'Sites') ?>
                 <?= $nav('/limits', 'Limits') ?>
                 <?= $nav('/applications', 'Applications') ?>
             <?php endif; ?>

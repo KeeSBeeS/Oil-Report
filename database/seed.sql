@@ -12,6 +12,10 @@ SET NAMES utf8mb4;
 INSERT INTO `clients` (`id`,`name`,`contact_email`,`is_active`) VALUES
   (1,'Demo Client (Pty) Ltd','ops@democlient.co.za',1);
 
+-- A default site for the demo client (units are assigned to sites).
+INSERT INTO `sites` (`id`,`client_id`,`name`,`country`,`is_active`) VALUES
+  (1,1,'Main Site','South Africa',1);
+
 -- ---------------------------------------------------------------------
 -- Admin user. Hash below is password_hash('ChangeMe!2026', PASSWORD_DEFAULT)
 -- Regenerate your own with:  php -r "echo password_hash('yourpw', PASSWORD_DEFAULT);"

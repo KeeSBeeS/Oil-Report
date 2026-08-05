@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Repositories;
 
+use App\Core\AccessScope;
 use App\Core\Database;
 
 final class ReportRepository
@@ -38,7 +39,7 @@ final class ReportRepository
         );
     }
 
-    public function find(int $id, ?int $scope): ?array
+    public function find(int $id, ?AccessScope $scope): ?array
     {
         $sql = 'SELECT r.*, s.sample_date, s.machine_hours, s.oil_hours, s.lab_name,
                        s.lab_sample_no, s.original_name, s.stored_name,
@@ -58,19 +59,20 @@ final class ReportRepository
         $params = [$id];
 
         if ($scope !== null) {
-            $sql .= " AND r.client_id = ? AND r.status = 'released'";
-            $params[] = $scope;
+            [$pred, $p] = $scope->predicate('r.client_id', 'a.site_id', 's.asset_id');
+            $sql .= ' AND ' . $pred . " AND r.status = 'released'";
+            $params = array_merge($params, $p);
         }
         return Database::selectOne($sql, $params);
     }
 
-    public function findBySample(int $sampleId, ?int $scope): ?array
+    public function findBySample(int $sampleId, ?AccessScope $scope): ?array
     {
         $row = Database::selectOne('SELECT id FROM reports WHERE sample_id = ?', [$sampleId]);
         return $row ? $this->find((int) $row['id'], $scope) : null;
     }
 
-    public function listing(?int $scope, array $filters = [], int $limit = 100): array
+    public function listing(?AccessScope $scope, array $filters = [], int $limit = 100): array
     {
         $sql = 'SELECT r.id, r.report_no, r.severity, r.status, r.created_at, r.released_at,
                        s.sample_date, a.tag, a.application, c.name AS client_name
@@ -82,8 +84,9 @@ final class ReportRepository
         $params = [];
 
         if ($scope !== null) {
-            $sql .= " AND r.client_id = ? AND r.status = 'released'";
-            $params[] = $scope;
+            [$pred, $p] = $scope->predicate('r.client_id', 'a.site_id', 's.asset_id');
+            $sql .= ' AND ' . $pred . " AND r.status = 'released'";
+            $params = array_merge($params, $p);
         }
         if (!empty($filters['status'])) {
             $sql .= ' AND r.status = ?';
@@ -169,14 +172,25 @@ final class ReportRepository
         return (int) ($row['n'] ?? 0);
     }
 
-    public function severityCounts(?int $scope): array
+    public function severityCounts(?AccessScope $scope): array
     {
+        if ($scope !== null) {
+            [$pred, $params] = $scope->predicate('r.client_id', 'a.site_id', 's.asset_id');
+            $sql = "SELECT r.severity AS severity, COUNT(*) AS n
+                      FROM reports r
+                      JOIN samples s ON s.id = r.sample_id
+                 LEFT JOIN assets  a ON a.id = s.asset_id
+                     WHERE " . $pred . " AND r.status = 'released'";
+            $rows = Database::select($sql . ' GROUP BY r.severity', $params);
+            $out  = [];
+            foreach ($rows as $r) {
+                $out[$r['severity']] = (int) $r['n'];
+            }
+            return $out;
+        }
+
         $sql    = 'SELECT severity, COUNT(*) AS n FROM reports WHERE 1 = 1';
         $params = [];
-        if ($scope !== null) {
-            $sql .= " AND client_id = ? AND status = 'released'";
-            $params[] = $scope;
-        }
         $rows = Database::select($sql . ' GROUP BY severity', $params);
         $out  = ['normal' => 0, 'monitor' => 0, 'caution' => 0, 'critical' => 0];
         foreach ($rows as $r) {

@@ -22,7 +22,7 @@ final class ReportController
     {
         Auth::requireLogin();
 
-        $scope   = Auth::clientScope();
+        $scope   = Auth::accessScope();
         $filters = array_filter([
             'status'    => Request::query('status'),
             'severity'  => Request::query('severity'),
@@ -40,7 +40,7 @@ final class ReportController
     {
         Auth::requireLogin();
 
-        $report = (new ReportRepository())->find($params['id'], Auth::clientScope());
+        $report = (new ReportRepository())->find($params['id'], Auth::accessScope());
         if ($report === null) {
             Response::abort(404, 'That report does not exist, or it has not been released to you yet.');
         }
@@ -58,7 +58,7 @@ final class ReportController
     {
         Auth::requireLogin();
 
-        $report = (new ReportRepository())->find($params['id'], Auth::clientScope());
+        $report = (new ReportRepository())->find($params['id'], Auth::accessScope());
         if ($report === null) {
             Response::abort(404, 'That report is not available.');
         }
@@ -75,7 +75,7 @@ final class ReportController
         Auth::requireLogin();
 
         $repo   = new ReportRepository();
-        $report = $repo->find($params['id'], Auth::clientScope());
+        $report = $repo->find($params['id'], Auth::accessScope());
         if ($report === null) {
             Response::abort(404, 'That report is not available.');
         }

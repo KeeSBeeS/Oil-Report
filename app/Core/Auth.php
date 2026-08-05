@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Core;
 
+use App\Repositories\AccessGrantRepository;
 use App\Repositories\UserRepository;
 use App\Services\AuditService;
 
@@ -20,6 +21,8 @@ final class Auth
     public const ROLE_CLIENT  = 'client_user';
 
     private static ?array $user = null;
+    private static ?AccessScope $scope = null;
+    private static bool $scopeResolved = false;
 
     // -----------------------------------------------------------------
     // Login
@@ -85,6 +88,8 @@ final class Auth
         Session::set('full_name', (string) $user['full_name']);
 
         self::$user = $user;
+        self::$scope = null;
+        self::$scopeResolved = false;
 
         (new UserRepository())->recordLogin((int) $user['id']);
         AuditService::log('login_success', 'user', (int) $user['id']);
@@ -98,6 +103,8 @@ final class Auth
         }
         Session::destroy();
         self::$user = null;
+        self::$scope = null;
+        self::$scopeResolved = false;
     }
 
     // -----------------------------------------------------------------
@@ -169,6 +176,50 @@ final class Auth
         $cid = Session::get('client_id');
         // A client_user with no client_id is a broken record - deny everything.
         return $cid === null ? -1 : (int) $cid;
+    }
+
+    /**
+     * THE authorisation key for the hierarchical model.
+     *
+     *   null            => staff (admin/analyst): no restriction, sees all
+     *   AccessScope     => a client user: may only see nodes they were granted
+     *                      (and everything beneath them, by inheritance)
+     *
+     * Grants are resolved once per request and cached. If a client user has no
+     * explicit grants yet (e.g. before the permission-matrix migration is run)
+     * we fall back to their legacy client_id pin, so access never silently
+     * breaks - a pinned user keeps whole-client access exactly as before.
+     */
+    public static function accessScope(): ?AccessScope
+    {
+        if (self::$scopeResolved) {
+            return self::$scope;
+        }
+        self::$scopeResolved = true;
+
+        if (self::isStaff()) {
+            self::$scope = null;
+            return null;
+        }
+
+        $uid = self::id();
+        if ($uid === null) {
+            self::$scope = new AccessScope();   // empty => deny
+            return self::$scope;
+        }
+
+        $scope = (new AccessGrantRepository())->scopeForUser($uid);
+
+        if ($scope->isEmpty()) {
+            // Legacy fallback: honour the old one-client pin.
+            $cid = Session::get('client_id');
+            if ($cid !== null) {
+                $scope = new AccessScope([(int) $cid], [], []);
+            }
+        }
+
+        self::$scope = $scope;
+        return self::$scope;
     }
 
     // -----------------------------------------------------------------

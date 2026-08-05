@@ -20,7 +20,7 @@ final class AssetController
     {
         Auth::requireLogin();
 
-        $scope = Auth::clientScope();
+        $scope = Auth::accessScope();
         View::render('admin/assets', [
             'assets'       => (new AssetRepository())->forClient(Request::queryInt('client_id'), $scope),
             'clients'      => Auth::isStaff() ? (new ClientRepository())->all() : [],
@@ -37,7 +37,7 @@ final class AssetController
     {
         Auth::requireLogin();
 
-        $scope = Auth::clientScope();
+        $scope = Auth::accessScope();
         $asset = (new AssetRepository())->find($params['id'], $scope);
         if ($asset === null) {
             Response::abort(404, 'That unit does not exist, or you do not have access to it.');
@@ -59,6 +59,7 @@ final class AssetController
         View::render('admin/asset_form', [
             'asset'        => null,
             'clients'      => (new ClientRepository())->all(true),
+            'sites'        => (new \App\Repositories\SiteRepository())->allBrief(),
             'applications' => ElementInfo::applications(),
             'history'      => [],
         ], 'Add a unit');
@@ -93,6 +94,7 @@ final class AssetController
         View::render('admin/asset_form', [
             'asset'        => $asset,
             'clients'      => (new ClientRepository())->all(true),
+            'sites'        => (new \App\Repositories\SiteRepository())->allBrief(),
             'applications' => ElementInfo::applications(),
             'history'      => (new AssetRepository())->history((int) $asset['id']),
         ], 'Edit ' . $asset['tag']);
@@ -154,8 +156,18 @@ final class AssetController
             $application = 'other';
         }
 
+        // Site is optional, but if given it must belong to the chosen client.
+        $siteId = Request::postInt('site_id') ?: null;
+        if ($siteId !== null) {
+            $site = (new \App\Repositories\SiteRepository())->find($siteId, null);
+            if ($site === null || (int) $site['client_id'] !== $clientId) {
+                $siteId = null;
+            }
+        }
+
         return [
             'client_id'       => $clientId,
+            'site_id'         => $siteId,
             'tag'             => $tag,
             'description'     => Request::post('description'),
             'manufacturer'    => Request::post('manufacturer'),

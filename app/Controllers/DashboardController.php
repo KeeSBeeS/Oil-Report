@@ -15,7 +15,7 @@ final class DashboardController
     {
         Auth::requireLogin();
 
-        $scope   = Auth::clientScope();
+        $scope   = Auth::accessScope();
         $samples = new SampleRepository();
         $reports = new ReportRepository();
 

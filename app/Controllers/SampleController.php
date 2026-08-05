@@ -26,7 +26,7 @@ final class SampleController
     {
         Auth::requireLogin();
 
-        $scope   = Auth::clientScope();
+        $scope   = Auth::accessScope();
         $filters = [
             'client_id' => Request::queryInt('client_id'),
             'status'    => Request::query('status'),
@@ -71,13 +71,16 @@ final class SampleController
             Response::redirect('/samples/upload');
         }
 
-        // Verify the asset actually belongs to the chosen client.
+        // Verify the asset actually belongs to the chosen client, and capture
+        // its site so the sample inherits it for hierarchical scoping.
+        $siteId = null;
         if ($assetId) {
             $asset = (new AssetRepository())->find($assetId, null);
             if ($asset === null || (int) $asset['client_id'] !== $clientId) {
                 Session::flash('error', 'That unit does not belong to the selected client.');
                 Response::redirect('/samples/upload');
             }
+            $siteId = $asset['site_id'] !== null ? (int) $asset['site_id'] : null;
         }
 
         try {
@@ -102,6 +105,7 @@ final class SampleController
 
         $sampleId = $samples->create([
             'client_id'       => $clientId,
+            'site_id'         => $siteId,
             'asset_id'        => $assetId,
             'application'     => $application,
             'component_label' => (string) Request::post('component_label', ''),
@@ -137,12 +141,12 @@ final class SampleController
     {
         Auth::requireLogin();
 
-        $sample = (new SampleRepository())->find($params['id'], Auth::clientScope());
+        $sample = (new SampleRepository())->find($params['id'], Auth::accessScope());
         if ($sample === null) {
             Response::abort(404, 'That sample does not exist, or you do not have access to it.');
         }
 
-        $report = (new \App\Repositories\ReportRepository())->findBySample((int) $sample['id'], Auth::clientScope());
+        $report = (new \App\Repositories\ReportRepository())->findBySample((int) $sample['id'], Auth::accessScope());
 
         View::render('admin/sample_detail', [
             'sample' => $sample,
@@ -180,7 +184,7 @@ final class SampleController
     {
         Auth::requireLogin();
 
-        $sample = (new SampleRepository())->find($params['id'], Auth::clientScope());
+        $sample = (new SampleRepository())->find($params['id'], Auth::accessScope());
         if ($sample === null) {
             Response::abort(404, 'That file does not exist, or you do not have access to it.');
         }

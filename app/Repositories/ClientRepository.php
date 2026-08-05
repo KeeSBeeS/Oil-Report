@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Repositories;
 
+use App\Core\AccessScope;
 use App\Core\Database;
 
 final class ClientRepository
@@ -17,9 +18,11 @@ final class ClientRepository
     }
 
     /** Scoped find - $scope null means staff (any client). */
-    public function find(int $id, ?int $scope): ?array
+    public function find(int $id, ?AccessScope $scope): ?array
     {
-        if ($scope !== null && $scope !== $id) {
+        // A non-staff user may only load a client they hold a client-level
+        // grant for. (Site/unit-only users never reach a raw client record.)
+        if ($scope !== null && !in_array($id, $scope->clientIds, true)) {
             return null;
         }
         return Database::selectOne('SELECT * FROM clients WHERE id = ?', [$id]);

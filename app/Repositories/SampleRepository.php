@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Repositories;
 
+use App\Core\AccessScope;
 use App\Core\Database;
 
 final class SampleRepository
@@ -11,13 +12,14 @@ final class SampleRepository
     {
         return Database::insert(
             'INSERT INTO samples
-                (client_id, asset_id, application, component_label, uploaded_by,
+                (client_id, site_id, asset_id, application, component_label, uploaded_by,
                  lab_name, lab_sample_no, sample_date, received_date,
                  machine_hours, oil_hours, oil_changed,
                  original_name, stored_name, file_size, file_sha256, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 (int) $d['client_id'],
+                ($d['site_id'] ?? null) ?: null,
                 $d['asset_id'] ?: null,
                 // NULL means "inherit the unit's application".
                 ($d['application'] ?? '') !== '' ? (string) $d['application'] : null,
@@ -40,7 +42,7 @@ final class SampleRepository
         );
     }
 
-    public function find(int $id, ?int $scope): ?array
+    public function find(int $id, ?AccessScope $scope): ?array
     {
         $sql = 'SELECT s.*, a.tag, a.component_type, a.oil_type, a.oil_grade,
                        a.application AS unit_application,
@@ -52,8 +54,9 @@ final class SampleRepository
                  WHERE s.id = ?';
         $params = [$id];
         if ($scope !== null) {
-            $sql .= ' AND s.client_id = ?';
-            $params[] = $scope;
+            [$pred, $p] = $scope->predicate('s.client_id', 's.site_id', 's.asset_id');
+            $sql .= ' AND ' . $pred;
+            $params = array_merge($params, $p);
         }
         return Database::selectOne($sql, $params);
     }
@@ -74,7 +77,7 @@ final class SampleRepository
         );
     }
 
-    public function listing(?int $scope, array $filters = [], int $limit = 100): array
+    public function listing(?AccessScope $scope, array $filters = [], int $limit = 100): array
     {
         $sql = "SELECT s.id, s.sample_date, s.original_name, s.status, s.created_at,
                        a.tag, a.application, c.name AS client_name,
@@ -87,8 +90,9 @@ final class SampleRepository
         $params = [];
 
         if ($scope !== null) {
-            $sql .= ' AND s.client_id = ?';
-            $params[] = $scope;
+            [$pred, $p] = $scope->predicate('s.client_id', 's.site_id', 's.asset_id');
+            $sql .= ' AND ' . $pred;
+            $params = array_merge($params, $p);
             // Client users only ever see released reports.
             $sql .= " AND r.status = 'released'";
         }
@@ -206,7 +210,7 @@ final class SampleRepository
      * Every analysed sample for a unit, oldest first - the data behind the trend
      * view. Scope is applied so a client user only ever sees released reports.
      */
-    public function historyForAsset(int $assetId, ?int $scope): array
+    public function historyForAsset(int $assetId, ?AccessScope $scope): array
     {
         $sql = 'SELECT s.id, s.sample_date, s.created_at, s.component_label,
                        r.analysis_json, r.severity, r.report_no, r.status AS report_status
@@ -216,8 +220,9 @@ final class SampleRepository
         $params = [$assetId];
 
         if ($scope !== null) {
-            $sql .= ' AND s.client_id = ? AND r.status = \'released\'';
-            $params[] = $scope;
+            [$pred, $p] = $scope->predicate('s.client_id', 's.site_id', 's.asset_id');
+            $sql .= ' AND ' . $pred . ' AND r.status = \'released\'';
+            $params = array_merge($params, $p);
         }
 
         return Database::select(
@@ -226,13 +231,14 @@ final class SampleRepository
         );
     }
 
-    public function countByStatus(?int $scope): array
+    public function countByStatus(?AccessScope $scope): array
     {
         $sql    = 'SELECT status, COUNT(*) AS n FROM samples WHERE 1 = 1';
         $params = [];
         if ($scope !== null) {
-            $sql .= ' AND client_id = ?';
-            $params[] = $scope;
+            [$pred, $p] = $scope->predicate('client_id', 'site_id', 'asset_id');
+            $sql .= ' AND ' . $pred;
+            $params = array_merge($params, $p);
         }
         $rows = Database::select($sql . ' GROUP BY status', $params);
         $out  = [];
