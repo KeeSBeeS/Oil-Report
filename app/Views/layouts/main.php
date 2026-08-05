@@ -60,7 +60,7 @@ $nav = static function (string $href, string $label) use ($path): string {
             <?php if (Auth::isStaff()): ?>
                 <details class="nav-dd">
                     <summary class="nav-link nav-dd-summary<?= $orgActive ? ' is-active' : '' ?>">
-                        Clients <span class="nav-dd-caret" aria-hidden="true">&#9662;</span>
+                        <span>Clients</span><span class="nav-dd-caret" aria-hidden="true">&#9662;</span>
                     </summary>
                     <div class="nav-dd-menu" role="menu">
                         <?php foreach ($orgItems as $href => $label): ?>

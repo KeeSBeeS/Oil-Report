@@ -110,51 +110,112 @@ a:hover { text-decoration: underline; }
 }
 .brand-text { font-size: .95rem; }
 
-.nav { display: flex; gap: .15rem; flex: 1; flex-wrap: wrap; }
+.nav {
+    display: flex;
+    align-items: center;
+    gap: .125rem;
+    row-gap: .25rem;
+    flex: 1;
+    flex-wrap: wrap;
+}
 .nav-link {
-    color: #9fb0c0;
-    padding: .4rem .7rem;
-    border-radius: var(--radius);
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    color: #a3b2c2;
+    padding: .5rem .8rem;
+    border-radius: var(--radius-lg);
     font-size: .875rem;
     font-weight: 500;
+    line-height: 1.1;
+    white-space: nowrap;
+    transition: color .12s ease, background-color .12s ease, box-shadow .12s ease;
 }
-.nav-link:hover { color: var(--white); background: rgba(255,255,255,.07); text-decoration: none; }
-.nav-link.is-active { color: var(--white); background: rgba(200,121,26,.18); }
+.nav-link:hover { color: var(--white); background: rgba(255,255,255,.06); text-decoration: none; }
+.nav-link.is-active {
+    color: var(--white);
+    background: rgba(255,255,255,.09);
+    box-shadow: inset 0 -2px 0 0 var(--accent);
+}
 
 /* Grouped nav dropdown (Clients ▾) - works without JS via <details>. */
 .nav-dd { position: relative; }
-.nav-dd-summary { cursor: pointer; list-style: none; user-select: none; }
-.nav-dd-summary::-webkit-details-marker { display: none; }
-.nav-dd-caret { font-size: .7em; opacity: .8; }
-.nav-dd[open] > .nav-dd-summary { color: var(--white); background: rgba(255,255,255,.07); }
+.nav-dd > summary {
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+.nav-dd > summary::-webkit-details-marker { display: none; }
+.nav-dd > summary::marker { content: ""; }
+.nav-dd-caret {
+    font-size: .58rem;
+    line-height: 1;
+    opacity: .7;
+    transition: transform .16s ease;
+}
+.nav-dd[open] > summary { color: var(--white); background: rgba(255,255,255,.06); }
+.nav-dd[open] .nav-dd-caret { transform: rotate(180deg); opacity: 1; }
+
 .nav-dd-menu {
     position: absolute;
-    top: calc(100% + .3rem);
+    top: calc(100% + .45rem);
     left: 0;
-    min-width: 168px;
-    background: #1b2735;
-    border: 1px solid rgba(255,255,255,.10);
-    border-radius: var(--radius);
-    box-shadow: 0 10px 30px rgba(0,0,0,.35);
-    padding: .3rem;
-    z-index: 40;
+    min-width: 198px;
+    background: #23313f;
+    border: 1px solid rgba(255,255,255,.07);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 14px 36px rgba(0,0,0,.42);
+    padding: .35rem;
+    z-index: 50;
     display: flex;
     flex-direction: column;
     gap: .1rem;
+    animation: navdd-in .14s ease;
+}
+@keyframes navdd-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+/* Little pointer up towards the summary. */
+.nav-dd-menu::before {
+    content: "";
+    position: absolute;
+    top: -5px;
+    left: 1.1rem;
+    width: 9px;
+    height: 9px;
+    background: #23313f;
+    border-left: 1px solid rgba(255,255,255,.07);
+    border-top: 1px solid rgba(255,255,255,.07);
+    transform: rotate(45deg);
 }
 .nav-dd-item {
-    color: #9fb0c0;
-    padding: .45rem .7rem;
+    display: flex;
+    align-items: center;
+    color: #c2cedb;
+    padding: .5rem .7rem;
     border-radius: var(--radius);
     font-size: .875rem;
     font-weight: 500;
     white-space: nowrap;
 }
 .nav-dd-item:hover { color: var(--white); background: rgba(255,255,255,.07); text-decoration: none; }
-.nav-dd-item.is-active { color: var(--white); background: rgba(200,121,26,.18); }
+.nav-dd-item.is-active {
+    color: var(--white);
+    background: rgba(200,121,26,.18);
+    box-shadow: inset 0 -2px 0 0 var(--accent);
+}
 @media (max-width: 720px) {
-    /* On the wrapped mobile bar, let the menu sit inline rather than float. */
-    .nav-dd-menu { position: static; box-shadow: none; min-width: 0; margin: .2rem 0 .2rem 1rem; }
+    /* On the wrapped mobile bar, drop the menu inline under its heading. */
+    .nav-dd { width: 100%; }
+    .nav-dd-menu {
+        position: static;
+        animation: none;
+        box-shadow: none;
+        border: 0;
+        min-width: 0;
+        padding: .1rem 0 .25rem 1rem;
+        background: transparent;
+    }
+    .nav-dd-menu::before { display: none; }
 }
 
 .topbar-user {
