@@ -90,14 +90,28 @@ final class ReportController
             }
         }
 
-        // Otherwise render on demand.
+        // Otherwise render on demand. Catch every failure (mPDF throws its own
+        // exception types, and a bad image or low memory can raise an Error), so
+        // a rendering problem degrades to the Print view instead of a blank 500.
         try {
             $path = (new ReportRenderer())->toPdf($report);
             $repo->setPdfPath((int) $report['id'], basename($path));
             AuditService::log('report_pdf_downloaded', 'report', (int) $report['id']);
             $this->streamPdf($path, $report);
-        } catch (RuntimeException $e) {
-            Session::flash('error', $e->getMessage() . ' Use Print view in the meantime.');
+        } catch (\Throwable $e) {
+            error_log(sprintf(
+                'PDF render failed for report %d: %s @ %s:%d',
+                (int) $report['id'], $e->getMessage(), $e->getFile(), $e->getLine()
+            ));
+            $msg = $e instanceof RuntimeException
+                ? $e->getMessage()
+                : 'The PDF could not be generated.';
+            // Show the underlying reason to staff so it can be diagnosed quickly;
+            // clients just get the friendly fallback.
+            if (Auth::isStaff() && !($e instanceof RuntimeException)) {
+                $msg .= ' (' . $e->getMessage() . ')';
+            }
+            Session::flash('error', $msg . ' You can still use the Print view to save it as a PDF.');
             Response::redirect('/reports/' . (int) $report['id']);
         }
     }

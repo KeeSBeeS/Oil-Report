@@ -79,8 +79,15 @@ final class ReportRenderer
 
     private function renderWithMpdf(string $html, string $path, array $report): void
     {
+        // mPDF needs a writable temp dir (it caches font data there). On some
+        // shared hosts storage/ is not writable by the web user, which makes
+        // mPDF throw - so fall back to the system temp dir when needed.
         $tmp = (string) Config::get('paths.storage') . '/mpdf-tmp';
         if (!is_dir($tmp)) {
+            @mkdir($tmp, 0750, true);
+        }
+        if (!is_dir($tmp) || !is_writable($tmp)) {
+            $tmp = sys_get_temp_dir() . '/oar-mpdf';
             @mkdir($tmp, 0750, true);
         }
 
