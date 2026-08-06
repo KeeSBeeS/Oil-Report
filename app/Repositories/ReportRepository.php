@@ -140,6 +140,12 @@ final class ReportRepository
         Database::execute('UPDATE reports SET pdf_path = ? WHERE id = ?', [$path, $id]);
     }
 
+    /** Delete the report row. The parent sample is left intact. */
+    public function delete(int $id): void
+    {
+        Database::execute('DELETE FROM reports WHERE id = ?', [$id]);
+    }
+
     public function assignReportNo(int $id): string
     {
         return \App\Core\Database::transaction(function () use ($id) {

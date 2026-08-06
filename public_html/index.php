@@ -75,6 +75,9 @@ $router->get('/reports/{id}/review',     [ReportController::class, 'review']);
 $router->post('/reports/{id}/review',    [ReportController::class, 'saveReview']);
 $router->post('/reports/{id}/release',   [ReportController::class, 'release']);
 $router->post('/reports/{id}/unrelease', [ReportController::class, 'unrelease']);
+$router->post('/reports/{id}/delete',         [ReportController::class, 'requestDelete']);
+$router->get('/reports/{id}/delete',          [ReportController::class, 'confirmDeleteForm']);
+$router->post('/reports/{id}/delete/confirm', [ReportController::class, 'confirmDelete']);
 
 // Clients
 $router->get('/clients',              [ClientController::class, 'index']);

@@ -215,11 +215,20 @@ $block($analysis['additives']        ?? [], 'Additive elements');
         </div>
     </div>
 
-    <?php if ($report['status'] === 'released'): ?>
-        <form method="post" action="/reports/<?= (int) $report['id'] ?>/unrelease" class="mt-2"
-              data-confirm="Withdraw this report from the client portal?">
-            <?= Csrf::field() ?>
-            <button type="submit" class="btn btn-danger btn-sm">Withdraw from client</button>
-        </form>
-    <?php endif; ?>
+    <div class="mt-2" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;">
+        <?php if ($report['status'] === 'released'): ?>
+            <form method="post" action="/reports/<?= (int) $report['id'] ?>/unrelease" class="inline"
+                  data-confirm="Withdraw this report from the client portal?">
+                <?= Csrf::field() ?>
+                <button type="submit" class="btn btn-danger btn-sm">Withdraw from client</button>
+            </form>
+        <?php endif; ?>
+        <?php if (Auth::isAdmin()): ?>
+            <form method="post" action="/reports/<?= (int) $report['id'] ?>/delete" class="inline"
+                  data-confirm="Email a confirmation code to delete this report? You'll enter the code on the next screen.">
+                <?= Csrf::field() ?>
+                <button type="submit" class="btn btn-danger btn-sm">Delete report…</button>
+            </form>
+        <?php endif; ?>
+    </div>
 <?php endif; ?>
