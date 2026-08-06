@@ -43,7 +43,7 @@ final class ReportRepository
     {
         $sql = 'SELECT r.*, s.sample_date, s.machine_hours, s.oil_hours, s.lab_name,
                        s.lab_sample_no, s.original_name, s.stored_name,
-                       s.asset_id, s.component_label,
+                       s.asset_id, s.site_id, s.plant_id, s.section_id, s.component_label,
                        a.application AS unit_application,
                        COALESCE(NULLIF(s.application, \'\'), a.application, \'other\') AS application,
                        a.tag, a.component_type, a.oil_type, a.oil_grade,
@@ -75,6 +75,7 @@ final class ReportRepository
     public function listing(?AccessScope $scope, array $filters = [], int $limit = 100): array
     {
         $sql = 'SELECT r.id, r.report_no, r.severity, r.status, r.created_at, r.released_at,
+                       r.client_id, s.site_id, s.plant_id, s.section_id, s.asset_id,
                        s.sample_date, a.tag, a.application, c.name AS client_name
                   FROM reports r
                   JOIN samples s ON s.id = r.sample_id
@@ -144,6 +145,25 @@ final class ReportRepository
     public function delete(int $id): void
     {
         Database::execute('DELETE FROM reports WHERE id = ?', [$id]);
+    }
+
+    /**
+     * Minimal rows (with hierarchy ids + cached pdf) for a set of report ids,
+     * for authorising and executing a bulk delete.
+     */
+    public function findForBulk(array $ids): array
+    {
+        $ids = array_values(array_filter(array_map('intval', $ids), static fn($i) => $i > 0));
+        if ($ids === []) {
+            return [];
+        }
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        return Database::select(
+            "SELECT r.id, r.client_id, s.site_id, s.plant_id, s.section_id, s.asset_id, r.pdf_path
+               FROM reports r JOIN samples s ON s.id = r.sample_id
+              WHERE r.id IN ($ph)",
+            $ids
+        );
     }
 
     public function assignReportNo(int $id): string

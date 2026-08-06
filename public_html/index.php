@@ -57,6 +57,9 @@ $router->get('/',                   [DashboardController::class, 'index']);
 
 // Samples
 $router->get('/samples',                 [SampleController::class, 'index']);
+$router->post('/samples/bulk-delete',         [SampleController::class, 'requestBulkDelete']);
+$router->get('/samples/bulk-delete',          [SampleController::class, 'confirmBulkForm']);
+$router->post('/samples/bulk-delete/confirm', [SampleController::class, 'confirmBulkDelete']);
 $router->get('/samples/upload',          [SampleController::class, 'showUpload']);
 $router->post('/samples/upload',         [SampleController::class, 'upload']);
 $router->get('/samples/{id}',            [SampleController::class, 'show']);
@@ -68,6 +71,9 @@ $router->post('/samples/{id}/delete/confirm',  [SampleController::class, 'confir
 
 // Reports
 $router->get('/reports',                 [ReportController::class, 'index']);
+$router->post('/reports/bulk-delete',         [ReportController::class, 'requestBulkDelete']);
+$router->get('/reports/bulk-delete',          [ReportController::class, 'confirmBulkForm']);
+$router->post('/reports/bulk-delete/confirm', [ReportController::class, 'confirmBulkDelete']);
 $router->get('/reports/{id}',            [ReportController::class, 'show']);
 $router->get('/reports/{id}/print',      [ReportController::class, 'printView']);
 $router->get('/reports/{id}/pdf',        [ReportController::class, 'pdf']);

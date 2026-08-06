@@ -89,4 +89,24 @@ final class AccessScope
         }
         return ['(' . implode(' OR ', $parts) . ')', $params];
     }
+
+    /**
+     * True when a resource sits under one of the granted nodes. Pass the
+     * resource's ids per tier, e.g.
+     *   ['client'=>5,'site'=>12,'plant'=>3,'section'=>8,'unit'=>30]
+     * Any tier may be null/absent. Mirrors predicate() in PHP for authorising a
+     * single record (e.g. "may this user delete this sample?").
+     *
+     * @param array<string,int|null> $ids
+     */
+    public function matches(array $ids): bool
+    {
+        foreach ($this->byTier() as $tier => $granted) {
+            $id = $ids[$tier] ?? null;
+            if ($id !== null && $granted !== [] && in_array((int) $id, $granted, true)) {
+                return true;
+            }
+        }
+        return false;
+    }
 }

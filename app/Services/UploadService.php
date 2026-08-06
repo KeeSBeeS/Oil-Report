@@ -164,11 +164,64 @@ final class UploadService
         $name   = sprintf('client-%d-%s-%s.%s', $clientId, $kind, substr(bin2hex(random_bytes(4)), 0, 8), $allowed[$info[2]]);
         $target = $dir . '/' . $name;
 
+        // Downscale on the way in so a hi-res logo/letterhead doesn't bloat the
+        // report PDF. Logos are small (header), letterheads span the page width.
+        $maxWidth = in_array($kind, ['logo', 'platform'], true) ? 500 : 1600;
+        if ($this->saveDownscaled($tmp, $target, (int) $info[0], (int) $info[1], (int) $info[2], $maxWidth)) {
+            @chmod($target, 0640);
+            return $name;
+        }
+
+        // Fallback: store the original bytes (GD missing or re-encode failed).
         if (!move_uploaded_file($tmp, $target)) {
             throw new RuntimeException('The image could not be saved.');
         }
         @chmod($target, 0640);
 
         return $name;
+    }
+
+    /**
+     * Re-encode an uploaded image at most $maxWidth wide into $target.
+     * Returns false to signal "use the original" (GD missing / not oversized /
+     * any failure) - never throws so a dodgy image can't break the upload.
+     */
+    private function saveDownscaled(string $tmp, string $target, int $w, int $h, int $type, int $maxWidth): bool
+    {
+        if (!function_exists('imagecreatefromstring') || $w <= 0 || $h <= 0) {
+            return false;
+        }
+        // Only bother when it's actually oversized or a heavy file.
+        if ($w <= $maxWidth && (int) @filesize($tmp) < 300 * 1024) {
+            return false;
+        }
+
+        $bytes = @file_get_contents($tmp);
+        if ($bytes === false) {
+            return false;
+        }
+        $src = @imagecreatefromstring($bytes);
+        if ($src === false) {
+            return false;
+        }
+
+        $newW = min($w, $maxWidth);
+        $newH = (int) max(1, round($h * ($newW / $w)));
+        $dst  = imagecreatetruecolor($newW, $newH);
+
+        if ($type === IMAGETYPE_PNG) {
+            imagealphablending($dst, false);
+            imagesavealpha($dst, true);
+        }
+        imagecopyresampled($dst, $src, 0, 0, 0, 0, $newW, $newH, $w, $h);
+
+        $ok = $type === IMAGETYPE_PNG
+            ? @imagepng($dst, $target, 6)
+            : @imagejpeg($dst, $target, 85);
+
+        imagedestroy($src);
+        imagedestroy($dst);
+
+        return (bool) $ok;
     }
 }

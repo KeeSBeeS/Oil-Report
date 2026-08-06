@@ -224,13 +224,16 @@ final class SampleController
      */
     public function requestDelete(array $params): void
     {
-        Auth::requireAdmin();
+        Auth::requireLogin();
         Csrf::verifyOrDie();
 
         $repo   = new SampleRepository();
         $sample = $repo->find($params['id'], null);
         if ($sample === null) {
             Response::abort(404, 'That sample does not exist.');
+        }
+        if (!Auth::canManageRow($sample)) {
+            Response::abort(403, 'You do not have permission to delete this sample.');
         }
 
         $id    = (int) $sample['id'];
@@ -275,11 +278,14 @@ final class SampleController
     /** Step 2: show the code-entry form (must have a pending, unexpired code). */
     public function confirmDeleteForm(array $params): void
     {
-        Auth::requireAdmin();
+        Auth::requireLogin();
 
         $sample = (new SampleRepository())->find($params['id'], null);
         if ($sample === null) {
             Response::abort(404, 'That sample does not exist.');
+        }
+        if (!Auth::canManageRow($sample)) {
+            Response::abort(403, 'You do not have permission to delete this sample.');
         }
 
         $pending = Session::get('del_code_' . (int) $sample['id']);
@@ -297,13 +303,16 @@ final class SampleController
     /** Step 3: verify the code and delete. */
     public function confirmDelete(array $params): void
     {
-        Auth::requireAdmin();
+        Auth::requireLogin();
         Csrf::verifyOrDie();
 
         $repo   = new SampleRepository();
         $sample = $repo->find($params['id'], null);
         if ($sample === null) {
             Response::abort(404, 'That sample does not exist.');
+        }
+        if (!Auth::canManageRow($sample)) {
+            Response::abort(403, 'You do not have permission to delete this sample.');
         }
         $id  = (int) $sample['id'];
         $key = 'del_code_' . $id;
@@ -341,6 +350,127 @@ final class SampleController
         AuditService::log('sample_deleted', 'sample', $id, 'confirmed by emailed code');
 
         Session::flash('success', 'Sample deleted.');
+        Response::redirect('/samples');
+    }
+
+    // -----------------------------------------------------------------
+    // Bulk delete (select many -> one emailed code -> delete)
+    // -----------------------------------------------------------------
+
+    public function requestBulkDelete(): void
+    {
+        Auth::requireLogin();
+        Csrf::verifyOrDie();
+
+        $ids  = array_values(array_unique(array_map('intval', (array) ($_POST['ids'] ?? []))));
+        $rows = (new SampleRepository())->findForBulk($ids);
+        // Keep only the ones this user is actually allowed to delete.
+        $allowed = [];
+        foreach ($rows as $r) {
+            if (Auth::canManageRow($r)) {
+                $allowed[] = (int) $r['id'];
+            }
+        }
+        if ($allowed === []) {
+            Session::flash('error', 'Select at least one sample you are allowed to delete.');
+            Response::redirect('/samples');
+        }
+
+        if (!RateLimiter::allow('delcode:user:' . (int) Auth::id(), 6, 3600)) {
+            Session::flash('error', 'Too many delete requests. Try again later.');
+            Response::redirect('/samples');
+        }
+
+        $email = (string) (Auth::user()['email'] ?? '');
+        $code  = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        Session::set('bulk_del_samples', [
+            'ids' => $allowed, 'hash' => hash('sha256', $code), 'exp' => time() + 900, 'tries' => 0,
+        ]);
+
+        try {
+            \App\Services\Mailer::send(
+                $email,
+                'Confirmation code to delete ' . count($allowed) . ' sample(s)',
+                "You asked to delete " . count($allowed) . " sample(s) from the Oil Analysis platform.\n\n"
+                . "Confirmation code: {$code}\n\n"
+                . "Enter it on the confirmation page within 15 minutes to complete the deletion."
+            );
+        } catch (RuntimeException $e) {
+            Session::set('bulk_del_samples', null);
+            error_log('Bulk sample delete-code email failed: ' . $e->getMessage());
+            Session::flash('error', 'Could not email the confirmation code: ' . $e->getMessage());
+            Response::redirect('/samples');
+        }
+
+        AuditService::log('sample_bulk_delete_requested', 'sample', null, count($allowed) . ' selected');
+        Session::flash('success', 'A confirmation code was emailed to ' . $this->maskEmail($email) . '.');
+        Response::redirect('/samples/bulk-delete');
+    }
+
+    public function confirmBulkForm(): void
+    {
+        Auth::requireLogin();
+        $pending = Session::get('bulk_del_samples');
+        if (!is_array($pending) || ($pending['exp'] ?? 0) < time() || empty($pending['ids'])) {
+            Session::flash('warning', 'Start the deletion again to get a fresh code.');
+            Response::redirect('/samples');
+        }
+        View::render('admin/bulk_delete_confirm', [
+            'kind'    => 'sample',
+            'count'   => count($pending['ids']),
+            'action'  => '/samples/bulk-delete/confirm',
+            'resend'  => '',
+            'cancel'  => '/samples',
+            'email'   => $this->maskEmail((string) (Auth::user()['email'] ?? '')),
+        ], 'Confirm deletion');
+    }
+
+    public function confirmBulkDelete(): void
+    {
+        Auth::requireLogin();
+        Csrf::verifyOrDie();
+
+        $key     = 'bulk_del_samples';
+        $pending = Session::get($key);
+        if (!is_array($pending) || ($pending['exp'] ?? 0) < time() || empty($pending['ids'])) {
+            Session::set($key, null);
+            Session::flash('error', 'That code has expired. Start the deletion again.');
+            Response::redirect('/samples');
+        }
+
+        $tries = (int) ($pending['tries'] ?? 0) + 1;
+        if ($tries > 5) {
+            Session::set($key, null);
+            Session::flash('error', 'Too many incorrect codes. Start the deletion again.');
+            Response::redirect('/samples');
+        }
+        $entered = preg_replace('/\D/', '', (string) Request::post('code', ''));
+        if (!hash_equals((string) $pending['hash'], hash('sha256', (string) $entered))) {
+            $pending['tries'] = $tries;
+            Session::set($key, $pending);
+            Session::flash('error', 'That code is not correct. ' . (5 - $tries + 1) . ' attempt(s) left.');
+            Response::redirect('/samples/bulk-delete');
+        }
+
+        // Re-authorise each id at delete time (grants may have changed).
+        $repo    = new SampleRepository();
+        $rows    = $repo->findForBulk($pending['ids']);
+        $deleted = 0;
+        foreach ($rows as $r) {
+            if (!Auth::canManageRow($r)) {
+                continue;
+            }
+            $path = Config::get('paths.uploads') . '/' . basename((string) $r['stored_name']);
+            if (is_file($path)) {
+                @unlink($path);
+            }
+            $repo->delete((int) $r['id']);
+            $deleted++;
+        }
+        Session::set($key, null);
+        AuditService::log('sample_bulk_deleted', 'sample', null, $deleted . ' deleted');
+
+        Session::flash('success', $deleted . ' sample(s) deleted.');
         Response::redirect('/samples');
     }
 

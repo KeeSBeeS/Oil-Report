@@ -76,7 +76,7 @@ $processing = in_array($sample['status'], ['queued','processing','uploaded','ext
                 <?= Csrf::field() ?>
                 <button type="submit" class="btn">Re-run analysis</button>
             </form>
-            <?php if (Auth::isAdmin()): ?>
+            <?php if (Auth::canManageRow($sample)): ?>
                 <form method="post" action="/samples/<?= (int) $sample['id'] ?>/delete" class="inline"
                       data-confirm="Email a confirmation code to delete this sample? You'll enter the code on the next screen.">
                     <?= Csrf::field() ?>

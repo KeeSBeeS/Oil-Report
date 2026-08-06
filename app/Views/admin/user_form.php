@@ -8,9 +8,11 @@ $sites    = $sites ?? [];
 $plants   = $plants ?? [];
 $sections = $sections ?? [];
 $units    = $units ?? [];
-$grantSet = $grantSet ?? [];
-$granted  = static fn(string $key): bool => isset($grantSet[$key]);
-$roleNow  = $user['role'] ?? 'client_user';
+$grantSet  = $grantSet ?? [];
+$manageSet = $manageSet ?? [];
+$granted   = static fn(string $key): bool => isset($grantSet[$key]);
+$managed   = static fn(string $key): bool => isset($manageSet[$key]);
+$roleNow   = $user['role'] ?? 'client_user';
 
 // ---- Build the Client > Site > Plant > Section > Unit tree for the matrix ----
 $group = static function (array $rows, string $key): array {
@@ -66,12 +68,16 @@ foreach ($clients as $c) {
 }
 
 // Recursive renderer for the nested nodes below a client.
-$renderNode = static function (array $node) use (&$renderNode, $granted): void {
-    $key     = $node['type'] . ':' . $node['id'];
-    $checked = $granted($key);
-    echo '<div class="perm-node-wrap">';
+$renderNode = static function (array $node) use (&$renderNode, $granted, $managed): void {
+    $key      = $node['type'] . ':' . $node['id'];
+    $checked  = $granted($key);
+    $mchecked = $managed($key);
+    echo '<div class="perm-node-wrap"><div class="perm-node-row">';
     echo '<label class="checkbox perm-node"><input type="checkbox" name="grants[]" value="' . $key . '"'
         . ($checked ? ' checked' : '') . '><span>' . View::e($node['label']) . '</span></label>';
+    echo '<label class="perm-manage" title="Allow deleting within this"><input type="checkbox" name="manage[]" value="'
+        . $key . '"' . ($mchecked ? ' checked' : '') . '><span>can&nbsp;delete</span></label>';
+    echo '</div>';
     if (!empty($node['children'])) {
         echo '<div class="perm-children">';
         foreach ($node['children'] as $child) { $renderNode($child); }
@@ -150,11 +156,12 @@ $renderNode = static function (array $node) use (&$renderNode, $granted): void {
             <div class="field" id="perm-matrix" <?= $roleNow === 'client_user' ? '' : 'style="display:none;"' ?>>
                 <label>Access</label>
                 <p class="hint" style="margin-top:0;">
-                    Tick the level to grant. Access flows <strong>downward</strong> through
-                    Client › Site › Plant › Section › Unit: granting a level covers everything
-                    beneath it, so ticking a higher level disables (because it already includes)
-                    the levels under it. Leave everything unticked to fall back to the primary
-                    client above.
+                    Tick a level to grant <strong>view</strong> access; it flows
+                    <strong>downward</strong> through Client › Site › Plant › Section › Unit, so
+                    ticking a higher level covers everything under it. Tick <strong>can&nbsp;delete</strong>
+                    to also let this user delete samples and reports within that node (admins can
+                    always delete everything). Leave everything unticked to fall back to the
+                    primary client above.
                 </p>
 
                 <?php if (empty($clients)): ?>
@@ -167,10 +174,16 @@ $renderNode = static function (array $node) use (&$renderNode, $granted): void {
                     ?>
                         <details class="perm-client" <?= $rchecked ? 'open' : '' ?>>
                             <summary>
-                                <label class="checkbox perm-node">
-                                    <input type="checkbox" name="grants[]" value="<?= $rkey ?>" <?= $rchecked ? 'checked' : '' ?>>
-                                    <span><strong><?= View::e($root['name']) ?></strong> — entire client</span>
-                                </label>
+                                <div class="perm-node-row">
+                                    <label class="checkbox perm-node">
+                                        <input type="checkbox" name="grants[]" value="<?= $rkey ?>" <?= $rchecked ? 'checked' : '' ?>>
+                                        <span><strong><?= View::e($root['name']) ?></strong> — entire client</span>
+                                    </label>
+                                    <label class="perm-manage" title="Allow deleting within this client">
+                                        <input type="checkbox" name="manage[]" value="<?= $rkey ?>" <?= $managed($rkey) ? 'checked' : '' ?>>
+                                        <span>can&nbsp;delete</span>
+                                    </label>
+                                </div>
                             </summary>
                             <div class="perm-children">
                                 <?php foreach ($root['children'] as $child) { $renderNode($child); } ?>
@@ -231,8 +244,14 @@ $renderNode = static function (array $node) use (&$renderNode, $granted): void {
 .perm-client:last-child { border-bottom:0; }
 .perm-children { padding-left:1.3rem; border-left:1px dotted var(--border,#d7dbe0); margin-left:.35rem; }
 .perm-node-wrap { padding:.05rem 0; }
-.perm-node { display:flex; align-items:flex-start; gap:.4rem; margin:.15rem 0; font-weight:400; }
+.perm-node-row { display:flex; align-items:center; justify-content:space-between; gap:.75rem; }
+.perm-node { display:flex; align-items:flex-start; gap:.4rem; margin:.15rem 0; font-weight:400; flex:1; min-width:0; }
 .perm-node input[disabled] + span { color:var(--muted,#8a8f98); }
+.perm-manage { display:inline-flex; align-items:center; gap:.28rem; font-size:.7rem; text-transform:uppercase;
+    letter-spacing:.03em; color:var(--muted,#8a8f98); white-space:nowrap; cursor:pointer; font-weight:600; }
+.perm-manage input { transform:scale(.95); }
+.perm-manage input:checked + span { color:var(--critical,#b23124); }
+.perm-manage input[disabled] + span { opacity:.45; }
 </style>
 <script>
 (function () {
@@ -247,11 +266,9 @@ $renderNode = static function (array $node) use (&$renderNode, $granted): void {
     var tree = matrix ? matrix.querySelector('.perm-tree') : null;
     if (!tree) return;
 
-    // The container element that represents one node (client or any level below).
     function containerOf(input) {
         return input.closest('.perm-node-wrap') || input.closest('.perm-client');
     }
-    // That node's own direct children wrapper, if any.
     function childrenWrap(container) {
         for (var i = 0; i < container.children.length; i++) {
             if (container.children[i].classList && container.children[i].classList.contains('perm-children')) {
@@ -260,25 +277,41 @@ $renderNode = static function (array $node) use (&$renderNode, $granted): void {
         }
         return null;
     }
+    function paired(input, name) {
+        var row = input.closest('.perm-node-row');
+        return row ? row.querySelector('input[name="' + name + '"]') : null;
+    }
 
-    // Downward inheritance at any depth: a checked node disables every checkbox
-    // beneath it, since the broader grant already covers them. Disabled boxes
-    // don't submit, so only the top-most ticked node in each branch is stored.
-    function apply() {
-        var all = tree.querySelectorAll('input[type=checkbox]');
-        all.forEach(function (i) { i.disabled = false; });
-        all.forEach(function (i) {
-            if (!i.checked) return;
-            var c = containerOf(i);
-            if (!c) return;
-            var w = childrenWrap(c);
+    // Inheritance runs per capability: a checked view-grant disables descendant
+    // view-grants; a checked delete-grant disables descendant delete-grants.
+    // Disabled boxes don't submit, so only the top node in each branch is stored.
+    function disableUnder(selector) {
+        tree.querySelectorAll(selector + ':checked').forEach(function (i) {
+            var w = childrenWrap(containerOf(i));
             if (!w) return;
-            w.querySelectorAll('input[type=checkbox]').forEach(function (ch) { ch.disabled = true; });
+            w.querySelectorAll(selector).forEach(function (ch) { ch.disabled = true; });
         });
+    }
+    function apply() {
+        tree.querySelectorAll('input[type=checkbox]').forEach(function (i) { i.disabled = false; });
+        disableUnder('input[name="grants[]"]');
+        disableUnder('input[name="manage[]"]');
     }
 
     tree.addEventListener('change', function (e) {
-        if (e.target && e.target.matches('input[type=checkbox]')) apply();
+        var t = e.target;
+        if (!t || !t.matches('input[type=checkbox]')) return;
+        // "can delete" implies view access on that node.
+        if (t.name === 'manage[]' && t.checked) {
+            var g = paired(t, 'grants[]');
+            if (g && !g.disabled) { g.checked = true; }
+        }
+        // Removing view access also removes the delete capability.
+        if (t.name === 'grants[]' && !t.checked) {
+            var m = paired(t, 'manage[]');
+            if (m) { m.checked = false; }
+        }
+        apply();
     });
     apply();
 })();

@@ -1,5 +1,7 @@
-<?php use App\Core\Auth; use App\Core\View; use App\Services\ElementInfo;
-/** @var array $samples @var array $clients @var array $filters */ ?>
+<?php use App\Core\Auth; use App\Core\Csrf; use App\Core\View; use App\Services\ElementInfo;
+/** @var array $samples @var array $clients @var array $filters */
+$canBulk = Auth::canManageAny();
+?>
 
 <div class="page-head">
     <div>
@@ -49,10 +51,19 @@
             <?php if (Auth::isStaff()): ?>Upload a laboratory PDF to get started.<?php endif; ?>
         </div>
     <?php else: ?>
+        <div data-bulk>
+        <?php if ($canBulk): ?>
+            <form method="post" action="/samples/bulk-delete" data-bulk-form hidden><?= Csrf::field() ?></form>
+            <div style="display:flex;align-items:center;gap:.6rem;padding:.2rem .2rem .7rem;">
+                <button type="button" class="btn btn-sm btn-danger" data-bulk-submit disabled>Delete selected…</button>
+                <span class="tiny muted" data-bulk-count>None selected</span>
+            </div>
+        <?php endif; ?>
         <div class="table-wrap">
             <table class="data">
                 <thead>
                     <tr>
+                        <?php if ($canBulk): ?><th class="shrink"><input type="checkbox" data-bulk-all aria-label="Select all"></th><?php endif; ?>
                         <th>File</th>
                         <th>Unit</th>
                         <?php if (Auth::isStaff()): ?><th>Client</th><?php endif; ?>
@@ -65,6 +76,13 @@
                 <tbody>
                 <?php foreach ($samples as $s): ?>
                     <tr>
+                        <?php if ($canBulk): ?>
+                            <td class="shrink">
+                                <?php if (Auth::canManageRow($s)): ?>
+                                    <input type="checkbox" name="ids[]" value="<?= (int) $s['id'] ?>" data-bulk-item aria-label="Select sample">
+                                <?php endif; ?>
+                            </td>
+                        <?php endif; ?>
                         <td>
                             <strong><?= View::e($s['original_name']) ?></strong>
                             <div class="tiny muted"><?= View::e(date('Y-m-d H:i', strtotime((string) $s['created_at']))) ?></div>
@@ -97,6 +115,7 @@
                 <?php endforeach; ?>
                 </tbody>
             </table>
+        </div>
         </div>
     <?php endif; ?>
 </div>

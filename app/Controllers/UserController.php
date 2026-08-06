@@ -210,18 +210,15 @@ final class UserController
     /**
      * Read and validate the ticked matrix nodes from the request.
      *
-     * Each checkbox submits "type:id" (e.g. "site:12"). Only nodes that exist
-     * are kept, so a stale form can never create an orphan grant.
+     * Each checkbox submits "type:id" (e.g. "site:12"). grants[] gives view
+     * access; manage[] additionally grants the delete capability (and implies a
+     * grant, so a node in manage[] is granted even if not in grants[]). Only
+     * nodes that exist are kept, so a stale form can never create an orphan.
      *
-     * @return array<int,array{type:string,id:int}>
+     * @return array<int,array{type:string,id:int,level:string}>
      */
     private function collectGrantNodes(): array
     {
-        $raw = $_POST['grants'] ?? [];
-        if (!is_array($raw)) {
-            return [];
-        }
-
         $valid = [
             'client'  => $this->idSet((new ClientRepository())->all()),
             'site'    => $this->idSet((new SiteRepository())->allBrief()),
@@ -230,18 +227,35 @@ final class UserController
             'unit'    => $this->idSet((new AssetRepository())->forClient(null, null)),
         ];
 
-        $nodes = [];
-        foreach ($raw as $token) {
-            if (!is_string($token) || !str_contains($token, ':')) {
-                continue;
+        $parse = static function ($raw) use ($valid): array {
+            $out = [];
+            foreach (is_array($raw) ? $raw : [] as $token) {
+                if (!is_string($token) || !str_contains($token, ':')) {
+                    continue;
+                }
+                [$type, $idStr] = explode(':', $token, 2);
+                $id = (int) $idStr;
+                if ($id > 0 && isset($valid[$type][$id])) {
+                    $out[$type . ':' . $id] = ['type' => $type, 'id' => $id];
+                }
             }
-            [$type, $idStr] = explode(':', $token, 2);
-            $id = (int) $idStr;
-            if ($id > 0 && isset($valid[$type][$id])) {
-                $nodes[] = ['type' => $type, 'id' => $id];
-            }
+            return $out;
+        };
+
+        $grants = $parse($_POST['grants'] ?? []);
+        $manage = $parse($_POST['manage'] ?? []);
+
+        // A managed node is granted even if its view box wasn't ticked.
+        $nodes = $grants;
+        foreach ($manage as $k => $n) {
+            $nodes[$k] = $n;
         }
-        return $nodes;
+        foreach ($nodes as $k => &$n) {
+            $n['level'] = isset($manage[$k]) ? 'manage' : 'view';
+        }
+        unset($n);
+
+        return array_values($nodes);
     }
 
     /** @return array<int,true> id => true lookup from rows with an 'id' column */
@@ -263,19 +277,24 @@ final class UserController
      */
     private function permissionData(?int $userId): array
     {
-        $grantSet = [];
+        $grantSet = $manageSet = [];
         if ($userId !== null) {
             foreach ((new AccessGrantRepository())->forUser($userId) as $g) {
-                $grantSet[$g['scope_type'] . ':' . (int) $g['scope_id']] = true;
+                $k = $g['scope_type'] . ':' . (int) $g['scope_id'];
+                $grantSet[$k] = true;
+                if (($g['access_level'] ?? 'view') === 'manage') {
+                    $manageSet[$k] = true;
+                }
             }
         }
 
         return [
-            'sites'    => (new SiteRepository())->allBrief(),
-            'plants'   => (new PlantRepository())->allBrief(),
-            'sections' => (new SectionRepository())->allBrief(),
-            'units'    => (new AssetRepository())->forClient(null, null),
-            'grantSet' => $grantSet,
+            'sites'     => (new SiteRepository())->allBrief(),
+            'plants'    => (new PlantRepository())->allBrief(),
+            'sections'  => (new SectionRepository())->allBrief(),
+            'units'     => (new AssetRepository())->forClient(null, null),
+            'grantSet'  => $grantSet,
+            'manageSet' => $manageSet,
         ];
     }
 

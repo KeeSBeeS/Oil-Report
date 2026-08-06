@@ -82,6 +82,7 @@ final class SampleRepository
     public function listing(?AccessScope $scope, array $filters = [], int $limit = 100): array
     {
         $sql = "SELECT s.id, s.sample_date, s.original_name, s.status, s.created_at,
+                       s.client_id, s.site_id, s.plant_id, s.section_id, s.asset_id,
                        a.tag, a.application, c.name AS client_name,
                        r.id AS report_id, r.severity, r.status AS report_status
                   FROM samples s
@@ -230,6 +231,24 @@ final class SampleRepository
         return Database::select(
             $sql . ' ORDER BY s.sample_date IS NULL, s.sample_date ASC, s.id ASC LIMIT 60',
             $params
+        );
+    }
+
+    /**
+     * Minimal rows (with hierarchy ids + stored file) for a set of sample ids,
+     * for authorising and executing a bulk delete.
+     */
+    public function findForBulk(array $ids): array
+    {
+        $ids = array_values(array_filter(array_map('intval', $ids), static fn($i) => $i > 0));
+        if ($ids === []) {
+            return [];
+        }
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        return Database::select(
+            "SELECT id, client_id, site_id, plant_id, section_id, asset_id, stored_name
+               FROM samples WHERE id IN ($ph)",
+            $ids
         );
     }
 

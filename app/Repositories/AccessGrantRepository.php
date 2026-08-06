@@ -23,12 +23,17 @@ final class AccessGrantRepository
 
     /**
      * Resolve a user's grants into an AccessScope (one id-list per tier).
+     *
+     * @param ?string $level null = all grants (visibility); 'manage' = only the
+     *                       grants that also carry the delete/manage capability.
      */
-    public function scopeForUser(int $userId): AccessScope
+    public function scopeForUser(int $userId, ?string $level = null): AccessScope
     {
-        $rows = $this->forUser($userId);
         $clients = $sites = $plants = $sections = $units = [];
-        foreach ($rows as $r) {
+        foreach ($this->forUser($userId) as $r) {
+            if ($level !== null && ($r['access_level'] ?? 'view') !== $level) {
+                continue;
+            }
             $id = (int) $r['scope_id'];
             switch ($r['scope_type']) {
                 case 'client':  $clients[]  = $id; break;
@@ -39,6 +44,12 @@ final class AccessGrantRepository
             }
         }
         return new AccessScope($clients, $sites, $plants, $sections, $units);
+    }
+
+    /** The subset of a user's grants that carry the manage (delete) capability. */
+    public function manageScopeForUser(int $userId): AccessScope
+    {
+        return $this->scopeForUser($userId, 'manage');
     }
 
     /** True when the user has at least one grant. */
@@ -53,7 +64,7 @@ final class AccessGrantRepository
     /**
      * Replace a user's entire grant set with the supplied nodes, atomically.
      *
-     * @param array<int,array{type:string,id:int}> $nodes
+     * @param array<int,array{type:string,id:int,level?:string}> $nodes
      */
     public function replaceForUser(int $userId, array $nodes, ?int $grantedBy): void
     {
@@ -67,6 +78,7 @@ final class AccessGrantRepository
                 if (!in_array($type, AccessScope::TIERS, true) || $id <= 0) {
                     continue;
                 }
+                $level = ($n['level'] ?? 'view') === 'manage' ? 'manage' : 'view';
                 $key = $type . ':' . $id;
                 if (isset($seen[$key])) {
                     continue;
@@ -75,7 +87,7 @@ final class AccessGrantRepository
                 Database::execute(
                     'INSERT INTO access_grants (user_id, scope_type, scope_id, access_level, granted_by)
                      VALUES (?, ?, ?, ?, ?)',
-                    [$userId, $type, $id, 'view', $grantedBy]
+                    [$userId, $type, $id, $level, $grantedBy]
                 );
             }
         });

@@ -23,6 +23,8 @@ final class Auth
     private static ?array $user = null;
     private static ?AccessScope $scope = null;
     private static bool $scopeResolved = false;
+    private static ?AccessScope $manageScope = null;
+    private static bool $manageResolved = false;
 
     // -----------------------------------------------------------------
     // Login
@@ -90,6 +92,8 @@ final class Auth
         self::$user = $user;
         self::$scope = null;
         self::$scopeResolved = false;
+        self::$manageScope = null;
+        self::$manageResolved = false;
 
         (new UserRepository())->recordLogin((int) $user['id']);
         AuditService::log('login_success', 'user', (int) $user['id']);
@@ -105,6 +109,8 @@ final class Auth
         self::$user = null;
         self::$scope = null;
         self::$scopeResolved = false;
+        self::$manageScope = null;
+        self::$manageResolved = false;
     }
 
     // -----------------------------------------------------------------
@@ -220,6 +226,60 @@ final class Auth
 
         self::$scope = $scope;
         return self::$scope;
+    }
+
+    /**
+     * The set of nodes this user may DELETE within (the "manage" grants).
+     * Admins are unrestricted and never consult this.
+     */
+    public static function manageScope(): AccessScope
+    {
+        if (self::$manageResolved) {
+            return self::$manageScope;
+        }
+        self::$manageResolved = true;
+        $uid = self::id();
+        self::$manageScope = $uid !== null
+            ? (new AccessGrantRepository())->manageScopeForUser($uid)
+            : new AccessScope();
+        return self::$manageScope;
+    }
+
+    /**
+     * May the current user delete/manage a resource with these hierarchy ids?
+     * Admins always may; everyone else needs a matching "manage" grant.
+     *
+     * @param array<string,int|null> $ids keys: client, site, plant, section, unit
+     */
+    public static function canManage(array $ids): bool
+    {
+        if (self::isAdmin()) {
+            return true;
+        }
+        return self::manageScope()->matches($ids);
+    }
+
+    /**
+     * Convenience: authorise against a DB row using its standard columns.
+     * Accepts a sample or report row (client_id / site_id / plant_id /
+     * section_id / asset_id).
+     */
+    /** True if the user can delete anything at all (admin, or holds any manage grant). */
+    public static function canManageAny(): bool
+    {
+        return self::isAdmin() || !self::manageScope()->isEmpty();
+    }
+
+    public static function canManageRow(array $row): bool
+    {
+        $val = static fn(string $k) => isset($row[$k]) && $row[$k] !== null ? (int) $row[$k] : null;
+        return self::canManage([
+            'client'  => $val('client_id'),
+            'site'    => $val('site_id'),
+            'plant'   => $val('plant_id'),
+            'section' => $val('section_id'),
+            'unit'    => $val('asset_id'),
+        ]);
     }
 
     // -----------------------------------------------------------------

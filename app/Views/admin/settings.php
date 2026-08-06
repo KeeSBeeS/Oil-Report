@@ -76,17 +76,24 @@ $logoH    = (int) ($settings['report_logo_height'] ?? 40);
             <div class="field">
                 <label>Platform logo</label>
                 <?php $logo = $settings['platform_logo_path'] ?? ''; ?>
-                <?php if ($logo !== ''): ?>
-                    <div style="display:flex;align-items:center;gap:1rem;margin-bottom:.5rem;">
-                        <img src="/settings/logo?v=<?= urlencode(substr($logo, -8)) ?>" alt="Current logo"
-                             style="max-height:<?= max(24, $logoH) ?>px;max-width:220px;background:#fff;border:1px solid var(--line);border-radius:6px;padding:4px;">
+                <div style="display:flex;align-items:center;gap:1rem;margin-bottom:.5rem;flex-wrap:wrap;">
+                    <div style="background:#fff;border:1px solid var(--line);border-radius:6px;padding:6px;min-width:96px;min-height:54px;display:flex;align-items:center;justify-content:center;">
+                        <?php if ($logo !== ''): ?>
+                            <img id="logoPreview" src="/settings/logo?v=<?= urlencode(substr($logo, -8)) ?>" alt="Logo preview"
+                                 style="height:<?= $logoH ?>px;width:auto;max-width:260px;display:block;">
+                        <?php else: ?>
+                            <img id="logoPreview" alt="Logo preview" style="height:<?= $logoH ?>px;width:auto;max-width:260px;display:none;">
+                            <span id="logoPreviewEmpty" class="tiny muted">No logo yet</span>
+                        <?php endif; ?>
+                    </div>
+                    <?php if ($logo !== ''): ?>
                         <label class="checkbox" style="font-weight:400;">
                             <input type="checkbox" name="remove_platform_logo" value="1"><span>Remove</span>
                         </label>
-                    </div>
-                <?php endif; ?>
+                    <?php endif; ?>
+                </div>
                 <input type="file" id="platform_logo" name="platform_logo" accept="image/png,image/jpeg">
-                <p class="hint">PNG or JPG, under 5&nbsp;MB. Appears in the report header. It is downscaled automatically; the height below controls how big it prints.</p>
+                <p class="hint">PNG or JPG, under 5&nbsp;MB. Shown in the report header. It is downscaled automatically; drag the slider to set its exact printed height — the preview updates live.</p>
             </div>
 
             <div class="grid-2">
@@ -94,12 +101,10 @@ $logoH    = (int) ($settings['report_logo_height'] ?? 40);
                     <label for="report_logo_height">Logo height on report</label>
                     <div style="display:flex;align-items:center;gap:.6rem;">
                         <input type="range" id="report_logo_height" name="report_logo_height"
-                               min="16" max="90" step="2" value="<?= $logoH ?>"
-                               oninput="document.getElementById('logoHV').textContent=this.value+'px'"
-                               style="flex:1;">
-                        <span id="logoHV" class="mono tiny"><?= $logoH ?>px</span>
+                               min="16" max="90" step="1" value="<?= $logoH ?>" style="flex:1;">
+                        <span id="logoHV" class="mono tiny" style="min-width:46px;text-align:right;"><?= $logoH ?>px</span>
                     </div>
-                    <p class="hint">Keep it small (≈36–44px) so it isn't an eyesore.</p>
+                    <p class="hint">≈36–44&nbsp;px keeps it neat. The preview above shows the real size.</p>
                 </div>
                 <div class="field">
                     <label for="report_prefix">Report number prefix</label>
@@ -305,5 +310,38 @@ $logoH    = (int) ($settings['report_logo_height'] ?? 40);
     toggle('[data-ai-provider]', 'data-ai-panel', function (v, want) { return v === want; });
     // Mail: SMTP panel only when method = smtp.
     toggle('[data-mail-method]', 'data-mail-panel', function (v, want) { return v === want; });
+
+    // Live logo sizing: the slider updates the px label AND the preview height.
+    var slider  = document.getElementById('report_logo_height');
+    var label   = document.getElementById('logoHV');
+    var preview = document.getElementById('logoPreview');
+    if (slider) {
+        var applyH = function () {
+            var v = slider.value;
+            if (label)   { label.textContent = v + 'px'; }
+            if (preview) { preview.style.height = v + 'px'; }
+        };
+        slider.addEventListener('input', applyH);
+        slider.addEventListener('change', applyH);
+        applyH();
+    }
+
+    // Preview a freshly chosen logo file immediately, at the current height.
+    var file  = document.getElementById('platform_logo');
+    var empty = document.getElementById('logoPreviewEmpty');
+    if (file && preview) {
+        file.addEventListener('change', function () {
+            var f = file.files && file.files[0];
+            if (!f) { return; }
+            var reader = new FileReader();
+            reader.onload = function (e) {
+                preview.src = e.target.result;
+                preview.style.display = 'block';
+                if (slider) { preview.style.height = slider.value + 'px'; }
+                if (empty)  { empty.style.display = 'none'; }
+            };
+            reader.readAsDataURL(f);
+        });
+    }
 })();
 </script>

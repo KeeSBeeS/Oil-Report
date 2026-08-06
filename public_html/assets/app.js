@@ -60,6 +60,54 @@
         target.insertBefore(clone, template);
     });
 
+    // Bulk-select toolbar on the samples / reports lists. Checked rows are
+    // collected and posted to the hidden bulk-delete form on demand (kept out of
+    // the table so the per-row action forms don't nest).
+    document.querySelectorAll('[data-bulk]').forEach(function (scope) {
+        var form   = scope.querySelector('[data-bulk-form]');
+        var submit = scope.querySelector('[data-bulk-submit]');
+        var count  = scope.querySelector('[data-bulk-count]');
+        var all    = scope.querySelector('[data-bulk-all]');
+        if (!form || !submit) { return; }
+
+        var items = function () {
+            return Array.prototype.slice.call(scope.querySelectorAll('[data-bulk-item]'));
+        };
+        var checked = function () {
+            return items().filter(function (i) { return i.checked; });
+        };
+        var sync = function () {
+            var n = checked().length;
+            submit.disabled = n === 0;
+            if (count) { count.textContent = n ? (n + ' selected') : 'None selected'; }
+            if (all)   { all.checked = n > 0 && n === items().length; }
+        };
+
+        if (all) {
+            all.addEventListener('change', function () {
+                items().forEach(function (i) { i.checked = all.checked; });
+                sync();
+            });
+        }
+        scope.addEventListener('change', function (e) {
+            if (e.target && e.target.matches('[data-bulk-item]')) { sync(); }
+        });
+        submit.addEventListener('click', function () {
+            var sel = checked();
+            if (!sel.length) { return; }
+            if (!window.confirm('Email a confirmation code to delete ' + sel.length + ' selected item(s)?')) { return; }
+            // Move the checked ids into the hidden form and submit it.
+            form.querySelectorAll('input[name="ids[]"]').forEach(function (n) { n.remove(); });
+            sel.forEach(function (i) {
+                var h = document.createElement('input');
+                h.type = 'hidden'; h.name = 'ids[]'; h.value = i.value;
+                form.appendChild(h);
+            });
+            form.submit();
+        });
+        sync();
+    });
+
     // Close the mobile sidebar when a nav link is tapped (navigation would do it
     // anyway, but this also covers in-page anchors), or when pressing Escape.
     var navToggle = document.getElementById('nav-toggle');

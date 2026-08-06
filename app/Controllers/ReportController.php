@@ -329,13 +329,16 @@ final class ReportController
     /** Step 1: generate a one-time code, email it to the admin, show the form. */
     public function requestDelete(array $params): void
     {
-        Auth::requireAdmin();
+        Auth::requireLogin();
         Csrf::verifyOrDie();
 
         $repo   = new ReportRepository();
         $report = $repo->find($params['id'], null);
         if ($report === null) {
             Response::abort(404, 'That report does not exist.');
+        }
+        if (!Auth::canManageRow($report)) {
+            Response::abort(403, 'You do not have permission to delete this report.');
         }
 
         $id    = (int) $report['id'];
@@ -379,11 +382,14 @@ final class ReportController
     /** Step 2: show the code-entry form. */
     public function confirmDeleteForm(array $params): void
     {
-        Auth::requireAdmin();
+        Auth::requireLogin();
 
         $report = (new ReportRepository())->find($params['id'], null);
         if ($report === null) {
             Response::abort(404, 'That report does not exist.');
+        }
+        if (!Auth::canManageRow($report)) {
+            Response::abort(403, 'You do not have permission to delete this report.');
         }
 
         $pending = Session::get('report_del_code_' . (int) $report['id']);
@@ -401,13 +407,16 @@ final class ReportController
     /** Step 3: verify the code and delete the report (its parent sample stays). */
     public function confirmDelete(array $params): void
     {
-        Auth::requireAdmin();
+        Auth::requireLogin();
         Csrf::verifyOrDie();
 
         $repo   = new ReportRepository();
         $report = $repo->find($params['id'], null);
         if ($report === null) {
             Response::abort(404, 'That report does not exist.');
+        }
+        if (!Auth::canManageRow($report)) {
+            Response::abort(403, 'You do not have permission to delete this report.');
         }
         $id  = (int) $report['id'];
         $key = 'report_del_code_' . $id;
@@ -446,6 +455,126 @@ final class ReportController
         AuditService::log('report_deleted', 'report', $id, 'confirmed by emailed code');
 
         Session::flash('success', 'Report deleted. The sample it came from is still available.');
+        Response::redirect('/reports');
+    }
+
+    // -----------------------------------------------------------------
+    // Bulk delete (select many -> one emailed code -> delete)
+    // -----------------------------------------------------------------
+
+    public function requestBulkDelete(): void
+    {
+        Auth::requireLogin();
+        Csrf::verifyOrDie();
+
+        $ids  = array_values(array_unique(array_map('intval', (array) ($_POST['ids'] ?? []))));
+        $rows = (new ReportRepository())->findForBulk($ids);
+        $allowed = [];
+        foreach ($rows as $r) {
+            if (Auth::canManageRow($r)) {
+                $allowed[] = (int) $r['id'];
+            }
+        }
+        if ($allowed === []) {
+            Session::flash('error', 'Select at least one report you are allowed to delete.');
+            Response::redirect('/reports');
+        }
+
+        if (!RateLimiter::allow('delcode:user:' . (int) Auth::id(), 6, 3600)) {
+            Session::flash('error', 'Too many delete requests. Try again later.');
+            Response::redirect('/reports');
+        }
+
+        $email = (string) (Auth::user()['email'] ?? '');
+        $code  = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        Session::set('bulk_del_reports', [
+            'ids' => $allowed, 'hash' => hash('sha256', $code), 'exp' => time() + 900, 'tries' => 0,
+        ]);
+
+        try {
+            \App\Services\Mailer::send(
+                $email,
+                'Confirmation code to delete ' . count($allowed) . ' report(s)',
+                "You asked to delete " . count($allowed) . " report(s) from the Oil Analysis platform.\n\n"
+                . "Confirmation code: {$code}\n\n"
+                . "Enter it on the confirmation page within 15 minutes to complete the deletion."
+            );
+        } catch (RuntimeException $e) {
+            Session::set('bulk_del_reports', null);
+            error_log('Bulk report delete-code email failed: ' . $e->getMessage());
+            Session::flash('error', 'Could not email the confirmation code: ' . $e->getMessage());
+            Response::redirect('/reports');
+        }
+
+        AuditService::log('report_bulk_delete_requested', 'report', null, count($allowed) . ' selected');
+        Session::flash('success', 'A confirmation code was emailed to ' . $this->maskEmail($email) . '.');
+        Response::redirect('/reports/bulk-delete');
+    }
+
+    public function confirmBulkForm(): void
+    {
+        Auth::requireLogin();
+        $pending = Session::get('bulk_del_reports');
+        if (!is_array($pending) || ($pending['exp'] ?? 0) < time() || empty($pending['ids'])) {
+            Session::flash('warning', 'Start the deletion again to get a fresh code.');
+            Response::redirect('/reports');
+        }
+        View::render('admin/bulk_delete_confirm', [
+            'kind'   => 'report',
+            'count'  => count($pending['ids']),
+            'action' => '/reports/bulk-delete/confirm',
+            'cancel' => '/reports',
+            'email'  => $this->maskEmail((string) (Auth::user()['email'] ?? '')),
+        ], 'Confirm deletion');
+    }
+
+    public function confirmBulkDelete(): void
+    {
+        Auth::requireLogin();
+        Csrf::verifyOrDie();
+
+        $key     = 'bulk_del_reports';
+        $pending = Session::get($key);
+        if (!is_array($pending) || ($pending['exp'] ?? 0) < time() || empty($pending['ids'])) {
+            Session::set($key, null);
+            Session::flash('error', 'That code has expired. Start the deletion again.');
+            Response::redirect('/reports');
+        }
+
+        $tries = (int) ($pending['tries'] ?? 0) + 1;
+        if ($tries > 5) {
+            Session::set($key, null);
+            Session::flash('error', 'Too many incorrect codes. Start the deletion again.');
+            Response::redirect('/reports');
+        }
+        $entered = preg_replace('/\D/', '', (string) Request::post('code', ''));
+        if (!hash_equals((string) $pending['hash'], hash('sha256', (string) $entered))) {
+            $pending['tries'] = $tries;
+            Session::set($key, $pending);
+            Session::flash('error', 'That code is not correct. ' . (5 - $tries + 1) . ' attempt(s) left.');
+            Response::redirect('/reports/bulk-delete');
+        }
+
+        $repo    = new ReportRepository();
+        $rows    = $repo->findForBulk($pending['ids']);
+        $deleted = 0;
+        foreach ($rows as $r) {
+            if (!Auth::canManageRow($r)) {
+                continue;
+            }
+            if (!empty($r['pdf_path'])) {
+                $pdf = Config::get('paths.reports') . '/' . basename((string) $r['pdf_path']);
+                if (is_file($pdf)) {
+                    @unlink($pdf);
+                }
+            }
+            $repo->delete((int) $r['id']);
+            $deleted++;
+        }
+        Session::set($key, null);
+        AuditService::log('report_bulk_deleted', 'report', null, $deleted . ' deleted');
+
+        Session::flash('success', $deleted . ' report(s) deleted. Their samples are still available.');
         Response::redirect('/reports');
     }
 
