@@ -307,5 +307,5 @@ test('the setup file installs a new site with its first administrator', function
     assert_contains('Oil analysis report', $preview);
     assert_contains('Acme Lubrication', $preview);
     assert_contains('Tel 011 000 0000', $preview);
-    assert_contains('www.yateksafrica.co.za', $preview, 'empty fields use the standard details');
+    assert_contains('info@iiso.co.za', $preview, 'empty fields use the standard details');
 });
