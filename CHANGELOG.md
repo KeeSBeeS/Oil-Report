@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.3.0
+
+Claude for reading lab reports.
+
+- **Settings → AI for reading lab reports:** choose Anthropic (Claude) or OpenAI (GPT), enter each provider's API key
+  and choose the model. Keys are stored on the server and never shown again; leaving a key field empty keeps the saved
+  key. **Save and test the connection** checks the key and model without analysing anything.
+- With Claude (Claude Opus 5.5 by default; Sonnet 5.5 and Haiku 5.5 can be chosen), new lab reports are read from the
+  PDF itself as well as its text, so tables are read as printed and **scanned reports without a text layer** can be
+  analysed. Answers come back in the fixed JSON shape the analysis expects (structured outputs), and if a model
+  declines a request the API retries it on a substitute model (server-side fallback).
+- The ratings still come only from your limits: the AI copies the values and writes the summary.
+- OpenAI keeps working as before. Sites keep OpenAI until Claude is chosen; an OpenAI key in `config.php` is still used
+  when none is saved in Settings. The OpenAI model field (which was not used before) now takes effect.
+- Uses the official Anthropic PHP SDK (`anthropic-ai/sdk`, with Guzzle), shipped in the release's `vendor/`; the
+  release zip is about 14 MB.
+
 ## v1.2.2
 
 Report fixes, from the first real report on oil.iiso.co.za.

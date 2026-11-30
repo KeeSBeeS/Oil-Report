@@ -14,6 +14,7 @@ use App\Repositories\ClientRepository;
 use App\Repositories\LimitRepository;
 use App\Services\AuditService;
 use App\Services\ElementInfo;
+use App\Services\Ai\AiSettings;
 use App\Services\JobQueue;
 use App\Services\ReportLetterhead;
 use App\Services\ReportRenderer;
@@ -42,6 +43,9 @@ final class SettingsController
         Csrf::verifyOrDie();
 
         $allowed = ['report_prefix', 'require_review', 'ai_model'];
+        if (!array_key_exists('ai_model', $_POST)) {
+            unset($allowed[2]);
+        }
         foreach ($allowed as $key) {
             if (!array_key_exists($key, $_POST)) {
                 // Unchecked checkboxes do not post at all.
@@ -53,6 +57,8 @@ final class SettingsController
             $value = $key === 'require_review' ? '1' : (string) Request::post($key, '');
             $this->set($key, $value);
         }
+
+        $this->saveAi();
 
         // Report letterhead: empty fields use the standard details.
         foreach (ReportLetterhead::MAX_LENGTH as $key => $max) {
@@ -77,6 +83,56 @@ final class SettingsController
         AuditService::log('settings_updated', 'settings', null);
         Session::flash('success', 'Settings saved.');
         Response::redirect('/settings');
+    }
+
+    /** AI for reading lab reports. A key field left empty keeps the saved key. */
+    private function saveAi(): void
+    {
+        $provider = (string) Request::post('ai_provider', '');
+        if (isset(AiSettings::PROVIDERS[$provider])) {
+            $this->set('ai_provider', $provider);
+        }
+        $claudeModel = (string) Request::post('anthropic_model', '');
+        if (isset(AiSettings::CLAUDE_MODELS[$claudeModel])) {
+            $this->set('anthropic_model', $claudeModel);
+        }
+        foreach (['anthropic_api_key', 'openai_api_key'] as $key) {
+            $value = trim((string) ($_POST[$key] ?? ''));
+            if ($value !== '') {
+                $this->set($key, mb_substr($value, 0, 300));
+            }
+            if (Request::post('remove_' . $key) === '1') {
+                $this->set($key, '');
+            }
+        }
+
+    }
+
+    /** Check the saved AI key and model work, without analysing anything. */
+    public function testAi(): void
+    {
+        Auth::requireAdmin();
+        Csrf::verifyOrDie();
+
+        // The Test button is part of the Settings form: what was typed is saved first.
+        $this->saveAi();
+        if (array_key_exists('ai_model', $_POST) && trim((string) Request::post('ai_model', '')) !== '') {
+            $this->set('ai_model', (string) Request::post('ai_model', ''));
+        }
+
+        $settings = $this->allSettings();
+        $name = AiSettings::PROVIDERS[AiSettings::provider($settings)];
+        try {
+            $problem = AiSettings::make($settings)->check();
+        } catch (\RuntimeException $e) {
+            $problem = $e->getMessage();
+        }
+        AuditService::log('ai_connection_tested', 'settings', null, $problem === null ? 'ok' : 'failed');
+
+        $problem === null
+            ? Session::flash('success', "$name works: the key and model were accepted.")
+            : Session::flash('error', $problem);
+        Response::redirect('/settings#ai');
     }
 
     /**

@@ -308,4 +308,17 @@ test('the setup file installs a new site with its first administrator', function
     assert_contains('Acme Lubrication', $preview);
     assert_contains('Tel 011 000 0000', $preview);
     assert_contains('info@iiso.co.za', $preview, 'empty fields use the standard details');
+
+    // Settings → AI for reading lab reports: a saved key is never shown again, and an empty field keeps it.
+    $browser->get('/settings');
+    $page = $browser->post('/settings', ['ai_provider' => 'anthropic', 'anthropic_api_key' => 'sk-ant-secret-test-key',
+        'anthropic_model' => 'claude-sonnet-5-5', 'report_prefix' => 'OA', 'require_review' => '1']);
+    assert_contains('Settings saved', $page['body']);
+    assert_same(0, substr_count($page['body'], 'sk-ant-secret-test-key'), 'the key is not shown back');
+    assert_contains('Saved. Leave empty to keep it.', $page['body']);
+    assert_contains('value="claude-sonnet-5-5" selected', $page['body']);
+    $browser->post('/settings', ['ai_provider' => 'anthropic', 'anthropic_api_key' => '', 'report_prefix' => 'OA', 'require_review' => '1']);
+    assert_same('sk-ant-secret-test-key', (string) $pdo->query("SELECT value FROM settings WHERE key_name = 'anthropic_api_key'")->fetchColumn(),
+        'saving with the field empty keeps the key');
+    assert_same('anthropic', (string) $pdo->query("SELECT value FROM settings WHERE key_name = 'ai_provider'")->fetchColumn());
 });

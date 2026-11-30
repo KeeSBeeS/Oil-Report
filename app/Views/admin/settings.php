@@ -1,4 +1,4 @@
-<?php use App\Core\Csrf; use App\Core\View; use App\Services\ReportLetterhead;
+<?php use App\Core\Csrf; use App\Core\View; use App\Services\ReportLetterhead; use App\Services\Ai\AiSettings;
 /** @var array $settings @var array $queue @var ?string $letterhead @var bool $customLetterhead */ ?>
 
 <div class="page-head">
@@ -62,6 +62,71 @@
     </div>
 </div>
 
+<?php
+$provider = AiSettings::provider($settings);
+$keySaved = static fn (string $key): bool => trim((string) ($settings[$key] ?? '')) !== '';
+?>
+<div class="card" style="max-width:860px;" id="ai">
+    <div class="card-head"><h2>AI for reading lab reports</h2></div>
+    <div class="card-body">
+        <p class="small mt-0">New lab reports are read by the AI chosen here: it copies the measured values and writes the
+            summary. The ratings themselves always come from your limits, never from the AI. Keys are stored on the
+            server and never shown again.</p>
+
+        <div class="field">
+            <label>Provider</label>
+            <?php foreach (AiSettings::PROVIDERS as $value => $label): ?>
+                <label class="checkbox">
+                    <input type="radio" name="ai_provider" value="<?= View::e($value) ?>" <?= $provider === $value ? 'checked' : '' ?>>
+                    <span><?= View::e($label) ?><?= $value === 'anthropic' ? ': reads the PDF itself, including scanned reports' : ': reads the text of the PDF only' ?></span>
+                </label>
+            <?php endforeach; ?>
+        </div>
+
+        <div class="grid-2">
+            <div class="field">
+                <label for="anthropic_api_key">Claude API key</label>
+                <input type="password" id="anthropic_api_key" name="anthropic_api_key" autocomplete="off" spellcheck="false"
+                       placeholder="<?= $keySaved('anthropic_api_key') ? 'Saved. Leave empty to keep it.' : 'sk-ant-...' ?>">
+                <p class="hint">Create one at console.anthropic.com → API keys.
+                    <?php if ($keySaved('anthropic_api_key')): ?>
+                        <label class="checkbox mt-1"><input type="checkbox" name="remove_anthropic_api_key" value="1"><span>Remove the saved key</span></label>
+                    <?php endif; ?>
+                </p>
+            </div>
+            <div class="field">
+                <label for="anthropic_model">Claude model</label>
+                <select id="anthropic_model" name="anthropic_model">
+                    <?php foreach (AiSettings::CLAUDE_MODELS as $value => $label): ?>
+                        <option value="<?= View::e($value) ?>" <?= AiSettings::claudeModel($settings) === $value ? 'selected' : '' ?>><?= View::e($label) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+        </div>
+
+        <div class="grid-2">
+            <div class="field">
+                <label for="openai_api_key">OpenAI API key</label>
+                <input type="password" id="openai_api_key" name="openai_api_key" autocomplete="off" spellcheck="false"
+                       placeholder="<?= $keySaved('openai_api_key') ? 'Saved. Leave empty to keep it.' : (AiSettings::openAiKey($settings) !== '' ? 'Set in config.php. Enter one to replace it.' : 'sk-...') ?>">
+                <?php if ($keySaved('openai_api_key')): ?>
+                    <p class="hint"><label class="checkbox"><input type="checkbox" name="remove_openai_api_key" value="1"><span>Remove the saved key</span></label></p>
+                <?php endif; ?>
+            </div>
+            <div class="field">
+                <label for="ai_model">OpenAI model</label>
+                <input type="text" id="ai_model" name="ai_model" value="<?= View::e(AiSettings::openAiModel($settings)) ?>">
+                <p class="hint">Recorded on every report.</p>
+            </div>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Save settings</button>
+            <button type="submit" class="btn" formaction="/settings/ai/test">Save and test the connection</button>
+        </div>
+    </div>
+</div>
+
 <div class="card" style="max-width:860px;">
     <div class="card-head"><h2>Reports</h2></div>
     <div class="card-body">
@@ -71,12 +136,6 @@
                     <input type="text" id="report_prefix" name="report_prefix" maxlength="10"
                            value="<?= View::e($settings['report_prefix'] ?? 'OA') ?>">
                     <p class="hint">Next number: <span class="mono"><?= View::e($settings['report_next_no'] ?? '1001') ?></span></p>
-                </div>
-                <div class="field">
-                    <label for="ai_model">Model</label>
-                    <input type="text" id="ai_model" name="ai_model"
-                           value="<?= View::e($settings['ai_model'] ?? 'gpt-4o') ?>">
-                    <p class="hint">Must be a vision-capable model. Recorded on every report.</p>
                 </div>
             </div>
 

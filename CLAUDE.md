@@ -48,6 +48,12 @@ public_html/               index.php (front door), recovery.php, .htaccess, asse
 - mPDF quirks: any `@media` rule in the PDF's CSS produces thousands of blank pages, so browser-only CSS is only output when `$mpdf` is false; descendant selectors on blocks inside table cells are ignored, so those blocks get one class each; the running header and footer are named in `@page` / `@page :first`.
 - Cached PDFs are named by `ReportRenderer::fileName()` (report, letterhead, layout and version). Bump `ReportRenderer::LAYOUT` when the layout changes.
 
+## AI for reading lab reports
+
+- `App\Services\Ai`: `AiSettings` (Settings `ai_provider` anthropic|openai, `anthropic_api_key`, `anthropic_model`, `openai_api_key`, `ai_model`; keys never shown back; an OpenAI key in `config.php` is the fallback) builds a `JsonModel`: `ClaudeJsonModel` (official `anthropic-ai/sdk` with Guzzle, beta messages, `output_config.format` json_schema, `fallbacks: "default"` with beta `server-side-fallback-2026-07-01`, the PDF sent as a base64 document, no temperature) or `OpenAiJsonModel` (`OpenAiClient`, Chat Completions).
+- `AnalysisService` takes a `JsonModel` (tests inject one). Claude's structured outputs don't take type lists, so `ClaudeJsonModel::schema()` turns `["string","null"]` into `anyOf`. With a model that reads PDFs, the worker analyses scanned PDFs (`extract_method` vision).
+- Tests run the real SDK against a fake Anthropic API (`tests/cases/AiTest.php`; config `anthropic.base_url` is test-only). This SDK version sends the key as `Authorization: Bearer` and API version `2026-10-21`.
+
 ## Commands
 
 ```bash
