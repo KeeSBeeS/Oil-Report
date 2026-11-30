@@ -56,10 +56,13 @@ final class DatabaseBackup
                 $write($create);
 
                 // Binary columns (packed IP addresses) are written as hex, so
-                // they survive the trip exactly; generated columns are skipped.
+                // they survive the trip exactly. Computed (generated) columns
+                // are skipped: MySQL fills them in itself. Only those: MySQL 8
+                // also labels every DEFAULT CURRENT_TIMESTAMP column
+                // "DEFAULT_GENERATED", and those values must be kept.
                 $columns = [];
                 foreach ($pdo->query("SHOW COLUMNS FROM $quoted")->fetchAll(PDO::FETCH_ASSOC) as $column) {
-                    if (stripos((string) $column['Extra'], 'GENERATED') === false) {
+                    if (!preg_match('/\b(VIRTUAL|STORED|PERSISTENT) GENERATED\b/i', (string) $column['Extra'])) {
                         $columns[(string) $column['Field']] = (bool) preg_match('/binary|blob/i', (string) $column['Type']);
                     }
                 }

@@ -66,6 +66,8 @@ OAR_TEST_MYSQL_HOST=127.0.0.1 OAR_TEST_MYSQL_DATABASE=oar_test OAR_TEST_MYSQL_US
 scripts/build-release.sh v1.1.0
 ```
 
+Production and the release workflow use **MySQL 8**, which differs from MariaDB in ways that matter here (for example `SHOW COLUMNS` labels `DEFAULT CURRENT_TIMESTAMP` columns `DEFAULT_GENERATED`), so test database code on MySQL 8 too. In a cloud session, MySQL 8 can run next to MariaDB: `apt-get download mysql-server-core-8.0 mysql-client-core-8.0`, `dpkg -x` them into a folder, install `libevent-pthreads-2.1-7t64 libprotobuf-lite32t64 libaio1t64`, then start `mysqld --no-defaults --initialize-insecure` and `mysqld --no-defaults --port=3307 ...` with its own data folder and `--secure-file-priv`.
+
 `php tests/run.php <filter>` runs matching tests only. Database tests create and drop databases named `<OAR_TEST_MYSQL_DATABASE>_<suffix>`. The end-to-end test (`tests/cases/EndToEndTest.php`) takes v1.0.0 from git history, so it needs a full clone. `php -l` checks syntax; stubs with `{{OAR_HOME}}` only parse once it's filled in.
 
 ## Design

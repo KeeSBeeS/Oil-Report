@@ -66,6 +66,13 @@ test('a backup restores the database exactly, and drops tables added since', fun
     for ($i = 0; $i < 450; $i++) {
         $pdo->prepare('INSERT INTO rate_limits (bucket, hits) VALUES (?, ?)')->execute(["bucket-$i", $i]);
     }
+    // Timestamps far in the past: a restore that dropped DEFAULT CURRENT_TIMESTAMP columns (MySQL 8 calls them
+    // DEFAULT_GENERATED) would reset them to now, whatever the timing.
+    $pdo->exec("UPDATE clients SET created_at = '2020-01-02 03:04:05', updated_at = '2021-02-03 04:05:06'");
+    $pdo->exec("UPDATE audit_log SET created_at = '2019-05-06 07:08:09'");
+    // Computed columns are left out of the backup and worked out again by the database.
+    $pdo->exec('CREATE TABLE computed (id INT PRIMARY KEY, a INT NOT NULL, twice INT AS (a * 2) VIRTUAL, plus INT AS (a + 1) STORED)');
+    $pdo->exec('INSERT INTO computed (id, a) VALUES (1, 21), (2, 50)');
     $limit = $pdo->query('SELECT * FROM limits ORDER BY id LIMIT 1')->fetch(PDO::FETCH_ASSOC);
     $before = [];
     foreach (table_names($pdo) as $table) {
@@ -93,6 +100,12 @@ test('a backup restores the database exactly, and drops tables added since', fun
     assert_same($ip, $row['ip']);
     assert_same('', $pdo->query("SELECT ip FROM audit_log WHERE action = 'empty-ip'")->fetchColumn());
     assert_same($limit, $pdo->query('SELECT * FROM limits ORDER BY id LIMIT 1')->fetch(PDO::FETCH_ASSOC), 'decimal limits are exact');
+    assert_same(['2020-01-02 03:04:05', '2021-02-03 04:05:06'], array_values($pdo->query('SELECT created_at, updated_at FROM clients WHERE id = 1')->fetch(PDO::FETCH_ASSOC)),
+        'timestamps are kept, not reset to the time of the restore');
+    assert_same('2019-05-06 07:08:09', (string) $pdo->query("SELECT created_at FROM audit_log WHERE action = 'test'")->fetchColumn());
+    $computed = $pdo->query('SELECT a, twice, plus FROM computed ORDER BY id')->fetchAll(PDO::FETCH_NUM);
+    assert_same([['21', '42', '22'], ['50', '100', '51']], array_map(static fn (array $row): array => array_map('strval', $row), $computed),
+        'computed columns are worked out again');
 });
 
 test('old backups are pruned, but never one the history still needs', function () {
