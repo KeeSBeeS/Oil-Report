@@ -47,10 +47,12 @@ final class AuthController
             Response::redirect('/login');
         }
 
+        $intended = (string) Session::get('intended', '');
         Auth::login($result['user']);
+        Session::set('intended', $intended);
         Session::flash('success', 'Signed in.');
 
-        Response::redirect((int) $result['user']['must_change_pw'] === 1 ? '/account/password' : '/');
+        Response::redirect((int) $result['user']['must_change_pw'] === 1 ? '/account/password' : Auth::pullIntended());
     }
 
     public function logout(): void
@@ -102,6 +104,6 @@ final class AuthController
 
         Session::regenerate();
         Session::flash('success', 'Your password has been changed.');
-        Response::redirect('/');
+        Response::redirect(Auth::pullIntended());
     }
 }

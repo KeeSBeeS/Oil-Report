@@ -1,0 +1,107 @@
+<?php
+
+/*
+ * Oil Analysis emergency recovery, written into the web folder by each update.
+ *
+ * For when Oil Analysis won't open at all: switch to another installed version
+ * and, optionally, restore the latest database backup. Works without the
+ * application running. Protected by the recovery key shown once on the
+ * Updates page; only a hash of it is stored.
+ */
+
+declare(strict_types=1);
+
+define('OAR_HOME', {{OAR_HOME}});
+
+require OAR_HOME.'/tools.php';
+
+const RECOVERY_MAX_ATTEMPTS = 5;
+const RECOVERY_LOCK_SECONDS = 900;
+
+header('Cache-Control: no-store');
+header('X-Frame-Options: DENY');
+header('X-Robots-Tag: noindex');
+
+$e = fn (string $value): string => htmlspecialchars($value, ENT_QUOTES);
+$page = function (string $body): void {
+    echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
+    '<meta name="robots" content="noindex"><title>Oil Analysis recovery</title><style>',
+    'body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f6f8fa;color:#0f1720;',
+    'font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;padding:16px;box-sizing:border-box}',
+    'main{width:100%;max-width:30rem;background:#fff;border:1px solid #d5dce4;border-top:3px solid #b23124;border-radius:6px;padding:24px;box-sizing:border-box}',
+    'h1{margin:0 0 16px;font-size:1.2rem;text-align:center}',
+    'label{display:block;font-size:14px;font-weight:600;margin:12px 0 4px}',
+    'input,select{width:100%;box-sizing:border-box;padding:10px;border-radius:4px;border:1px solid #d5dce4;background:#fff;color:#0f1720;font:15px monospace}',
+    'label.check{display:flex;gap:8px;align-items:flex-start;font-weight:400}label.check input{width:auto;margin-top:4px}',
+    'button,a.button{display:block;width:100%;margin-top:16px;padding:12px;border:0;border-radius:4px;background:#0f1720;color:#fff;font-weight:600;',
+    'text-align:center;text-decoration:none;cursor:pointer;font-size:16px;box-sizing:border-box}',
+    '.error{background:#fbecea;border:1px solid #eec4bf;color:#8c251b;padding:8px 12px;border-radius:4px}',
+    '.ok{background:#eaf5ee;border:1px solid #c3e2cf;color:#1d5c38;padding:8px 12px;border-radius:4px}',
+    'small{color:#5b6b7c}code{overflow-wrap:anywhere}</style></head><body><main><h1>Oil Analysis recovery</h1>', $body, '</main></body></html>';
+};
+
+$key = oar_read_php(OAR_HOME.'/recovery-key.php');
+if (! is_array($key) || empty($key['hash'])) {
+    $page('<p class="error">Recovery isn\'t set up yet. It is set up the first time an administrator opens Settings → Updates.</p>');
+
+    return;
+}
+
+$releases = oar_installed_releases(OAR_HOME);
+$current = oar_read_php(OAR_HOME.'/current.php');
+$backups = glob(OAR_HOME.'/backups/*.sql.gz') ?: [];
+usort($backups, fn ($a, $b) => filemtime($b) <=> filemtime($a));
+$latestBackup = $backups[0] ?? null;
+
+$attempts = oar_read_php(OAR_HOME.'/recovery-attempts.php');
+if (! is_array($attempts) || time() - $attempts['since'] > RECOVERY_LOCK_SECONDS) {
+    $attempts = ['count' => 0, 'since' => time()];
+}
+
+$message = '';
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    if ($attempts['count'] >= RECOVERY_MAX_ATTEMPTS) {
+        $message = '<p class="error">Too many wrong keys. Wait 15 minutes and try again.</p>';
+    } elseif (! password_verify(strtoupper(trim((string) ($_POST['key'] ?? ''))), $key['hash'])) {
+        oar_write_php(OAR_HOME.'/recovery-attempts.php', ['count' => $attempts['count'] + 1, 'since' => $attempts['since']]);
+        $message = '<p class="error">That recovery key is not correct.</p>';
+    } else {
+        oar_remove(OAR_HOME.'/recovery-attempts.php');
+        $version = (string) ($_POST['version'] ?? '');
+        try {
+            if (! in_array($version, $releases, true)) {
+                throw new RuntimeException('Choose one of the installed versions.');
+            }
+            oar_remove(OAR_HOME.'/update-pending.php');
+            oar_switch(OAR_HOME, $version);
+            $restored = '';
+            if (! empty($_POST['restore']) && $latestBackup) {
+                oar_restore_backup(oar_pdo(oar_config(OAR_HOME)), $latestBackup);
+                $restored = ' and restored the database backup '.basename($latestBackup);
+            }
+            oar_bring_up(OAR_HOME);
+            file_put_contents(OAR_HOME.'/recovery.log', date('c')." switched to $version$restored\n", FILE_APPEND);
+            $current = $version;
+            $message = '<p class="ok">Done: Oil Analysis now runs '.$e($version).$e($restored).'.</p><a class="button" href="/">Open Oil Analysis</a>';
+        } catch (Throwable $exception) {
+            $message = '<p class="error">'.$e($exception->getMessage()).'</p>';
+        }
+    }
+}
+
+$options = '';
+foreach ($releases as $release) {
+    $options .= '<option value="'.$e($release).'"'.($release === $current ? ' selected' : '').'>'
+        .$e($release).($release === $current ? ' (running now)' : '').'</option>';
+}
+
+$page($message
+    .'<p><small>Use this only if Oil Analysis won\'t open. Switch to a version that worked, optionally restoring the latest database backup.</small></p>'
+    .'<form method="post" autocomplete="off">'
+    .'<label for="key">Recovery key</label><input id="key" name="key" required>'
+    .'<label for="version">Switch to version</label><select id="version" name="version">'.$options.'</select>'
+    .($latestBackup
+        ? '<label class="check"><input type="checkbox" name="restore" value="1"><span>Also restore the latest database backup (<code>'.$e(basename($latestBackup)).'</code>, '
+            .$e(date('Y-m-d H:i', (int) filemtime($latestBackup))).'). Changes made since then are lost.</span></label>'
+        : '')
+    .'<button>Switch</button></form>');

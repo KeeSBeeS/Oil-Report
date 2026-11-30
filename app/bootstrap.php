@@ -11,13 +11,31 @@ define('BASE_PATH', dirname(__DIR__));
 
 // ---------------------------------------------------------------------
 // Config
+//
+// On the server each version lives in OAR_HOME/releases/<version>, started
+// by the front door or cron.php, which define OAR_HOME. Settings and stored
+// files live in OAR_HOME/shared, so they survive updates and rollbacks.
 // ---------------------------------------------------------------------
-$configFile = APP_PATH . '/config.php';
+$configFile = defined('OAR_HOME') ? OAR_HOME . '/shared/config.php' : APP_PATH . '/config.php';
 if (!is_file($configFile)) {
     http_response_code(500);
-    exit('Configuration missing. Copy app/config.sample.php to app/config.php.');
+    exit(defined('OAR_HOME')
+        ? 'Configuration missing: shared/config.php in the private folder.'
+        : 'Configuration missing. Copy app/config.sample.php to app/config.php.');
 }
 $config = require $configFile;
+
+if (defined('OAR_HOME')) {
+    $shared = OAR_HOME . '/shared/storage';
+    $config['paths'] = array_merge($config['paths'] ?? [], [
+        'storage'    => $shared,
+        'uploads'    => $shared . '/uploads',
+        'reports'    => $shared . '/reports',
+        'letterhead' => $shared . '/letterhead',
+        'logs'       => $shared . '/logs',
+        'sessions'   => $shared . '/sessions',
+    ]);
+}
 
 // ---------------------------------------------------------------------
 // Errors: log everything, display nothing in production

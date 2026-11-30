@@ -178,6 +178,11 @@ final class Auth
     public static function requireLogin(): void
     {
         if (!self::check() || self::user() === null) {
+            // Come back here after signing in (for example the link that
+            // finishes an update).
+            if (Request::method() === 'GET') {
+                Session::set('intended', (string) ($_SERVER['REQUEST_URI'] ?? '/'));
+            }
             Session::flash('warning', 'Sign in to continue.');
             Response::redirect('/login');
         }
@@ -186,6 +191,18 @@ final class Auth
         if ($u && (int) $u['must_change_pw'] === 1 && Request::path() !== '/account/password') {
             Response::redirect('/account/password');
         }
+    }
+
+    /**
+     * Where to go after signing in: the page that asked for it, or $default.
+     * Only paths on this site are accepted.
+     */
+    public static function pullIntended(string $default = '/'): string
+    {
+        $intended = (string) Session::get('intended', '');
+        Session::forget('intended');
+
+        return preg_match('#^/(?![/\\\\])[^\s\\\\]*$#', $intended) ? $intended : $default;
     }
 
     public static function requireStaff(): void

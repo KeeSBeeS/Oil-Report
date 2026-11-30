@@ -6,6 +6,7 @@
         <h1>Settings</h1>
         <p class="sub">Company details for reports, the review policy, and system status.</p>
     </div>
+    <div class="page-actions"><a href="/settings/updates" class="btn">Updates</a></div>
 </div>
 
 <div class="card" style="max-width:620px;">
@@ -91,7 +92,11 @@
             If jobs stay queued, the cron entry is missing or the PHP path is wrong. Set it in
             DirectAdmin under Advanced Features &rarr; Cron Jobs:
             <div class="mono tiny mt-1" style="word-break:break-all;">
-                * * * * * /usr/local/bin/php /home/USERNAME/cron/worker.php &gt;&gt; /home/USERNAME/storage/logs/worker.log 2&gt;&amp;1
+                <?php if (defined('OAR_HOME')): ?>
+                    * * * * * /usr/local/bin/php <?= View::e(OAR_HOME) ?>/cron.php &gt;&gt; <?= View::e(OAR_HOME) ?>/shared/storage/logs/worker.log 2&gt;&amp;1
+                <?php else: ?>
+                    * * * * * /usr/local/bin/php /home/USERNAME/cron/worker.php &gt;&gt; /home/USERNAME/storage/logs/worker.log 2&gt;&amp;1
+                <?php endif; ?>
             </div>
         </div>
     </div>

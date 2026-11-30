@@ -48,6 +48,8 @@ return [
 
     // ---------------------------------------------------------------
     // Paths. Adjust BASE_PATH if your layout differs.
+    // On a server set up with oil-report-setup.php these are ignored:
+    // every version uses OAR_HOME/shared/storage.
     // ---------------------------------------------------------------
     'paths' => [
         'storage'    => dirname(__DIR__) . '/storage',
@@ -87,5 +89,16 @@ return [
         'enabled'    => false,
         'from_email' => 'reports@yourdomain.co.za',
         'from_name'  => 'Oil Analysis Reports',
+    ],
+
+    // ---------------------------------------------------------------
+    // Updates (Settings -> Updates). The GitHub token is saved from that
+    // page, so it doesn't need to be set here.
+    // ---------------------------------------------------------------
+    'updates' => [
+        'repository'    => 'KeeSBeeS/Oil-Report',
+        'keep_releases' => 3,       // installed versions kept
+        'keep_backups'  => 5,       // database backups kept
+        'window'        => 15,      // minutes an update may take before it is undone
     ],
 ];

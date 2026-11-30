@@ -30,103 +30,63 @@ hash of the extracted text.
 
 ## Deployment on DirectAdmin
 
-### 1. Upload the files
+Built for shared hosting with no SSH: everything is done from the browser, DirectAdmin's
+File Manager and its Cron Jobs page. From v1.1.0 the site **updates itself from GitHub
+releases** (Settings → Updates), the same way the ISO Command Centre does: it backs up the
+database first, applies the changes, checks itself, and switches back by itself if anything
+is wrong. The full guide is [`docs/updates.md`](docs/updates.md).
 
-Your DirectAdmin home is typically `/home/USERNAME`. The layout must be:
+### New installation
 
-```
-/home/USERNAME/
-├── public_html/          ← web root (only this is web-reachable)
-│   ├── index.php
-│   ├── .htaccess
-│   └── assets/
-├── app/                  ← ABOVE the web root
-├── cron/
-├── database/
-├── storage/
-└── vendor/               ← created by composer
-```
+1. DirectAdmin → **MySQL Management**: create an empty database and its user.
+2. From the latest GitHub release, download `oil-report-setup.php`,
+   `oil-report-vX.Y.Z.zip` and `oil-report-vX.Y.Z.zip.sha256`, and upload all three into
+   `public_html` with File Manager. Don't extract the zip.
+3. Open `https://yourdomain.com/oil-report-setup.php`, enter the database details, the
+   first administrator and (optionally) the OpenAI key, and click **Install**. The tables
+   are created for you; there is nothing to import.
+4. Add the cron job it shows (DirectAdmin → **Cron Jobs**, every minute). Nothing is
+   analysed until it runs:
 
-Upload the zip via File Manager and extract at your home directory, **not** inside
-`public_html`. If your account uses `domains/yourdomain.com/public_html` instead, put
-`app/`, `storage/`, `cron/` and `vendor/` one level above that folder and adjust the
-`require` path at the top of `public_html/index.php`.
+   ```
+   /usr/local/bin/php /home/USERNAME/oil-report/cron.php >> /home/USERNAME/oil-report/shared/storage/logs/worker.log 2>&1
+   ```
 
-### 2. Create the database
+   Confirm the PHP path first. Common alternatives are `/usr/local/bin/php83` or `/usr/bin/php`.
+5. Sign in, open **Settings → Updates** and save the recovery key it shows once.
 
-In DirectAdmin → **MySQL Management** → Create new database. Note the full names
-(DirectAdmin prefixes them, e.g. `dauser_oilreport` and `dauser_oilrep`).
+The code, settings and stored files live in a private folder outside the web folder
+(`/home/USERNAME/oil-report`). Settings are in `oil-report/shared/config.php`; edit it in
+File Manager to change the OpenAI key or model, upload limits or mail settings.
 
-Then in **phpMyAdmin**, select the database and import in this order:
+### Moving a v1.0.0 site
 
-1. `database/schema.sql`
-2. `database/seed.sql`
+Sites installed by hand before v1.1.0 (with `app/`, `cron/` and `storage/` next to
+`public_html`) move once with the same setup file: upload it with the zip, open it, and
+click **Move and upgrade**. All data, accounts, uploads and reports are kept, and v1.0.0
+stays installed so it can be switched back to. See [`docs/updates.md`](docs/updates.md).
 
-### 3. Configure
+### Updating
 
-```bash
-cp app/config.sample.php app/config.php
-```
+Administrators see a notice on every page when a new version is published. Open
+**Settings → Updates** and click **Install**. Earlier versions can be switched back to from
+the same page (with or without the database as that version left it), and
+`/recovery.php` switches versions with the recovery key if the site won't open at all.
 
-Edit `app/config.php` and set:
+### Development checkout
 
-- `app.url` — your https URL
-- `app.key` — generate with `php -r "echo bin2hex(random_bytes(32));"`
-- `db.*` — the prefixed database name, user and password
-- `openai.api_key` — your key
-
-`app/config.php` is gitignored and lives above the web root. Never commit it.
-
-### 4. Permissions
-
-```bash
-chmod 750 storage storage/*
-chmod 640 app/config.php
-```
-
-The `storage/` subfolders must be writable by the web user.
-
-### 5. Install dependencies
-
-If your host has Composer via SSH:
-
-```bash
-cd /home/USERNAME && composer install --no-dev --optimize-autoloader
-```
-
-**No SSH?** Run `composer install` on your own machine and upload the resulting
-`vendor/` folder. The app degrades gracefully without it — PDF text extraction falls
-back to a built-in parser, and reports stay available through the Print view — but
-`mpdf` is needed for direct PDF download.
-
-### 6. Set up cron — required
-
-Nothing is analysed until this runs. DirectAdmin → **Cron Jobs**:
-
-```
-* * * * * /usr/local/bin/php /home/USERNAME/cron/worker.php >> /home/USERNAME/storage/logs/worker.log 2>&1
-```
-
-Confirm the PHP path first with `which php`. Common alternatives are
-`/usr/local/bin/php83` or `/usr/bin/php`.
-
-### 7. First sign-in
-
-Go to `https://yourdomain.com/` and sign in with:
-
-```
-admin@example.com
-ChangeMe!2026
-```
-
-**You will be forced to change this immediately.** Then delete or rename the demo
-client under Clients.
+A plain checkout still runs as before: copy `app/config.sample.php` to `app/config.php`,
+run `composer install`, import `database/schema.sql` and `database/seed.sql` (or let the
+migrations do it), and serve `public_html/`. The seeded login is `admin@example.com` /
+`ChangeMe!2026`, which must be changed on first sign-in. The Updates page only works on a
+server set up with the setup file.
 
 ---
 
 ## First-run checklist
 
-1. Change the admin password (forced).
+1. Settings → Updates: save the recovery key (shown once). On a development checkout, change
+   the seeded admin password (forced).
 2. Settings → set your company name, email, phone and report prefix.
 3. Clients → add a real client, upload their letterhead (PNG/JPG, full page width).
 4. Units → add the equipment, setting the **application** correctly — this selects the limit set.
@@ -157,8 +117,14 @@ Direction matters:
 
 ## Security notes
 
-- Only `public_html/index.php` is web-reachable; all code, config, uploads and generated
-  reports sit above the web root and are served through authenticated PHP handlers.
+- Only `public_html/index.php` (the front door) and `recovery.php` are web-reachable PHP;
+  all code, config, uploads, generated reports and database backups sit in the private
+  folder outside the web root and are served through authenticated PHP handlers.
+  `recovery.php` only acts with the recovery key (stored as a hash) and locks for 15
+  minutes after 5 wrong keys.
+- Updates are only installed from the GitHub repository's releases, and each zip is checked
+  against its SHA-256 checksum and for unsafe paths before it is unpacked. The GitHub
+  token is never sent to the host GitHub redirects downloads to.
 - Passwords use `password_hash()` with bcrypt cost 12 and are rehashed on login when
   PHP's default cost changes.
 - Login failures lock an account for 15 minutes after 5 attempts, and a uniform-timing
@@ -178,7 +144,11 @@ Direction matters:
 ## Operations
 
 **Jobs stuck in "queued"** — cron is not running or the PHP path is wrong. Check
-`storage/logs/worker.log`.
+`oil-report/shared/storage/logs/worker.log`. Jobs also wait while an update is being
+finished.
+
+**An update was undone** — the Updates page says why. The database was restored if it had
+been changed. The Update Manager's own log is `oil-report/shared/storage/logs/updates.log`.
 
 **"No PDF engine installed"** — `mpdf` is missing from `vendor/`. Use the Print view
 (Ctrl+P → Save as PDF) until Composer runs.
@@ -203,6 +173,13 @@ Before release this build was tested against PHP 8.3 and MariaDB 10.11:
 - 22 tenancy isolation assertions (cross-client access denied, unreleased reports hidden
   from clients, staff see all, broken scope denies rather than fails open)
 - 18 report rendering assertions (no warnings, no unescaped output, balanced markup)
+
+From v1.1.0, `php tests/run.php` runs the Update Manager's tests, and the release workflow
+runs them on PHP 8.1 and MySQL 8 before publishing. With `OAR_TEST_MYSQL_*` set they
+include an end-to-end run through real HTTP requests: a v1.0.0 site is moved by the setup
+file, updated from a fake GitHub, switched back with its database, given a release whose
+migration fails and one that crashes on start (both undone by themselves), recovered with
+the recovery key, and upgraded with the setup file; plus a first installation.
 
 ---
 

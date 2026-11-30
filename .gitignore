@@ -5,7 +5,8 @@ app/config.php
 
 # Dependencies
 /vendor/
-composer.lock
+/dist/
+# composer.lock is committed: release builds install exactly these versions.
 
 # Runtime storage - keep the folders, ignore the contents
 storage/uploads/*

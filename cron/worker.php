@@ -2,9 +2,14 @@
 declare(strict_types=1);
 
 /**
- * Queue worker. Run from DirectAdmin cron every minute:
+ * Queue worker. Run from DirectAdmin cron every minute. On the server it is
+ * started by OAR_HOME/cron.php (see installer/stubs/cron.php.stub):
  *
- *   * * * * * /usr/local/bin/php /home/USER/cron/worker.php >> /home/USER/storage/logs/worker.log 2>&1
+ *   * * * * * /usr/local/bin/php /home/USER/oil-report/cron.php >> /home/USER/oil-report/shared/storage/logs/worker.log 2>&1
+ *
+ * In a development checkout it can be run directly:
+ *
+ *   php cron/worker.php
  *
  * It self-limits to MAX_RUNTIME seconds so overlapping cron runs stay harmless,
  * and takes a file lock so only one instance processes jobs at a time.
@@ -93,6 +98,16 @@ try {
         }
 
         $processed++;
+    }
+
+    // On the server (started by OAR_HOME/cron.php): look for a new version
+    // once an hour, so administrators see "update available".
+    if (defined('OAR_HOME') && time() - $startedAt < MAX_RUNTIME - 25) {
+        try {
+            \App\Updates\Updates::check()->runIfDue(3600);
+        } catch (Throwable $e) {
+            logLine('Update check failed: ' . $e->getMessage());
+        }
     }
 
     // Housekeeping, roughly once an hour.
