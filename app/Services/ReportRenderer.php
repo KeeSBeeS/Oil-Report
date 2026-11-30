@@ -26,7 +26,7 @@ final class ReportRenderer
      * Part of every cached PDF's name: change it when the layout changes, so
      * reports rendered with an older layout are made again.
      */
-    public const LAYOUT = 'v2';
+    public const LAYOUT = 'v3';
 
     /** @var array<string, string>|null */
     private ?array $settings = null;
@@ -47,8 +47,12 @@ final class ReportRenderer
             'settings'   => $settings,
             'forPdf'     => $forPdf,
             'mpdf'       => $mpdf,
-            'letterhead' => ReportLetterhead::dataUri(ReportLetterhead::imageFor($report['letterhead_path'] ?? null, $settings)),
-            'logo'       => $this->logoDataUri($report),
+            // The letterhead fits the page width and at most 32 mm of height; the client's image
+            // (logo, else their letterhead) fits 45 x 14 mm next to the title.
+            'letterhead'     => ReportLetterhead::dataUri($banner = ReportLetterhead::image($settings)),
+            'letterheadSize' => ReportLetterhead::fit($banner, 182, 32),
+            'logo'           => ReportLetterhead::dataUri($client = $this->clientImage($report)),
+            'logoSize'       => ReportLetterhead::fit($client, 45, 14),
             'company'    => ReportLetterhead::values($settings),
             'version'    => Version::current(),
         ]);
@@ -63,8 +67,9 @@ final class ReportRenderer
     {
         $fingerprint = substr(sha1(implode('|', [
             self::LAYOUT,
-            ReportLetterhead::fingerprint($report['letterhead_path'] ?? null, $this->settings()),
+            ReportLetterhead::fingerprint($this->settings()),
             (string) ($report['logo_path'] ?? ''),
+            (string) ($report['letterhead_path'] ?? ''),
             (string) ($report['updated_at'] ?? ''),
             (string) ($report['status'] ?? ''),
             Version::current(),
@@ -156,11 +161,10 @@ final class ReportRenderer
         }
     }
 
-    private function logoDataUri(array $report): ?string
+    /** The client's logo, else their letterhead image (both stored in paths.letterhead). */
+    private function clientImage(array $report): ?string
     {
-        $name = $report['logo_path'] ?? null;
-
-        return $name ? ReportLetterhead::dataUri((string) Config::get('paths.letterhead') . '/' . basename((string) $name)) : null;
+        return ReportLetterhead::clientImage($report['logo_path'] ?? null, $report['letterhead_path'] ?? null);
     }
 
     /** @return array<string,string> */

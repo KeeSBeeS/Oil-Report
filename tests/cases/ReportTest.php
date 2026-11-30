@@ -78,7 +78,7 @@ test('the report is laid out like the ViscoPen report, on the letterhead from Se
 
     $standard = ReportLetterhead::dataUri(ReportLetterhead::STANDARD_IMAGE);
     assert_contains('<img src="'.$standard.'"', $html, 'the standard letterhead across the top');
-    foreach (['Oil analysis report', 'Report no. OA-1001', 'Critical', 'Immediate action required.', '1 critical · 1 caution results',
+    foreach (['Oil analysis report', 'Report no. OA-1001', 'Critical', 'Immediate action required.', '1 critical · 1 caution',
         'Reviewed by System Administrator', 'Demo Client (Pty) Ltd', 'Caterpillar 777G', 'Within limits', 'What to do next',
         'ISO-Reliability Partners', 'Unit C7 & C8 MotorCity Germiston', 'Tel 010 449 6414', 'info@iiso.co.za'] as $text) {
         assert_contains(htmlspecialchars($text, ENT_QUOTES), $html);
@@ -96,16 +96,59 @@ test('the report is laid out like the ViscoPen report, on the letterhead from Se
     assert_contains('Tel 010 449 6414', $html);
     assert_contains('info@iiso.co.za&nbsp;&nbsp;·&nbsp;&nbsp;www.example.co.za', $html, 'a website set in Settings is shown');
 
-    // A company letterhead uploaded in Settings, and a client's own letterhead, replace the standard one.
+    // The standard letterhead (2200 x 300 px) spans the page width.
+    assert_contains('style="width:182mm;height:24.82mm;"', $html);
+
+    // A company letterhead uploaded in Settings replaces the standard one; any shape is fitted inside 182 x 32 mm.
     $dir = (string) Config::get('paths.letterhead');
-    copy(ReportLetterhead::STANDARD_IMAGE, "$dir/company-letterhead-test.jpg");
-    imagepng(imagecreatetruecolor(220, 30), "$dir/client-1-letterhead-test.png");
+    imagejpeg(imagecreatetruecolor(600, 600), "$dir/company-letterhead-test.jpg");
     ReportLetterhead::useUploaded('company-letterhead-test.jpg');
-    assert_contains(ReportLetterhead::dataUri("$dir/company-letterhead-test.jpg"), (new ReportRenderer())->html($report));
-    Database::execute("UPDATE clients SET letterhead_path = 'client-1-letterhead-test.png' WHERE id = 1");
-    assert_contains('data:image/png;base64,', (new ReportRenderer())->html((new ReportRepository())->find((int) $report['id'], null)));
+    $html = (new ReportRenderer())->html($report);
+    assert_contains('<img src="'.ReportLetterhead::dataUri("$dir/company-letterhead-test.jpg").'" alt="" style="width:32mm;height:32mm;">', $html,
+        'a square letterhead is 32 mm high, not the width of the page');
     ReportLetterhead::removeUploaded();
     assert_same(false, is_file("$dir/company-letterhead-test.jpg"), 'removing it deletes the file');
+
+    // A client's own images never replace the letterhead (a square logo once filled most of page 1). Their
+    // letterhead image is shown next to the title when they have no logo, fitted inside 45 x 14 mm.
+    imagepng(imagecreatetruecolor(800, 800), "$dir/client-1-letterhead-test.png");
+    Database::execute("UPDATE clients SET letterhead_path = 'client-1-letterhead-test.png' WHERE id = 1");
+    $html = (new ReportRenderer())->html((new ReportRepository())->find((int) $report['id'], null));
+    assert_contains('<img src="'.$standard.'" alt="" style="width:182mm;height:24.82mm;">', $html, 'the letterhead is still the standard one');
+    assert_contains('<img src="'.ReportLetterhead::dataUri("$dir/client-1-letterhead-test.png").'" alt="" style="width:14mm;height:14mm;">', $html,
+        'the client\'s square image is small, next to the title');
+    imagepng(imagecreatetruecolor(900, 300), "$dir/client-1-logo-test.png");
+    Database::execute("UPDATE clients SET logo_path = 'client-1-logo-test.png' WHERE id = 1");
+    $html = (new ReportRenderer())->html((new ReportRepository())->find((int) $report['id'], null));
+    assert_contains('<img src="'.ReportLetterhead::dataUri("$dir/client-1-logo-test.png").'" alt="" style="width:42mm;height:14mm;">', $html,
+        'the client\'s logo is used when they have one');
+    assert_same(0, substr_count($html, ReportLetterhead::dataUri("$dir/client-1-letterhead-test.png")), 'and their letterhead image is not');
+});
+
+test('the result band never says "within limits" for results without limits', function () {
+    use_app('report_band');
+    $report = stored_report();
+    $analysis = json_decode((string) $report['analysis_json'], true);
+    $render = static function (array $statuses) use ($report, $analysis): string {
+        foreach (['wear_metals', 'contamination', 'fluid_properties', 'additives'] as $group) {
+            $analysis[$group] = [];
+        }
+        foreach ($statuses as $i => $status) {
+            $analysis['wear_metals'][] = ['parameter' => "X$i", 'label' => "Metal $i", 'value' => 1, 'unit' => 'ppm', 'status' => $status];
+        }
+
+        $html = (new ReportRenderer())->html(['analysis_json' => json_encode($analysis)] + $report);
+        // Only the band's note, not the summary or findings text.
+        preg_match('#<td class="chips"[^>]*>(.*?)</td>#s', $html, $match);
+
+        return trim(preg_replace('/\s+/', ' ', strip_tags(explode('<br>', $match[1] ?? '')[0])));
+    };
+
+    assert_same('No limits set', $render(['no_limit', 'no_limit', 'no_limit']));
+    assert_same('All within limits', $render(['ok', 'ok']));
+    assert_same('2 within limits · 1 without limits', $render(['ok', 'ok', 'no_limit']));
+    assert_same('1 critical · 1 caution · 2 without limits', $render(['critical', 'caution', 'no_limit', 'no_limit']));
+    assert_same(0, substr_count($render(['no_limit']), 'within limits'), 'never "within limits" without limits');
 });
 
 test('a cached PDF is made again when the letterhead or the report changes', function () {

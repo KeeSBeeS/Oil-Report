@@ -18,8 +18,10 @@ use App\Services\ElementInfo;
  * @var array   $settings
  * @var bool    $forPdf
  * @var bool    $mpdf
- * @var ?string $letterhead  image data URI
- * @var ?string $logo        client logo data URI
+ * @var ?string $letterhead      company letterhead image (data URI)
+ * @var ?array   $letterheadSize  [width, height] in mm, fitted to the page width and 32 mm high
+ * @var ?string $logo            the client's logo, else their letterhead image (data URI)
+ * @var ?array   $logoSize        [width, height] in mm, fitted to 45 x 14 mm
  * @var array   $company     letterhead values (ReportLetterhead::values)
  * @var string  $version
  */
@@ -57,7 +59,7 @@ $fmt = static function ($v): string {
 };
 
 // How many measured values are outside their limits (shown in the band).
-$counts = ['critical' => 0, 'caution' => 0];
+$counts = ['critical' => 0, 'caution' => 0, 'ok' => 0, 'no_limit' => 0];
 foreach (['wear_metals', 'contamination', 'fluid_properties', 'additives'] as $group) {
     foreach ($analysis[$group] ?? [] as $row) {
         $status = (string) ($row['status'] ?? '');
@@ -70,6 +72,17 @@ $flagged = array_filter([
     $counts['critical'] ? $counts['critical'] . ' critical' : null,
     $counts['caution'] ? $counts['caution'] . ' caution' : null,
 ]);
+// What the band says about the results. Never "within limits" for results that have no limits.
+$resultsNote = match (true) {
+    (bool) $flagged => implode(' · ', $flagged),
+    $counts['ok'] > 0 && $counts['no_limit'] === 0 => 'All within limits',
+    $counts['ok'] > 0 => $counts['ok'] . ' within limits · ' . $counts['no_limit'] . ' without limits',
+    $counts['no_limit'] > 0 => 'No limits set',
+    default => '',
+};
+if ($flagged && $counts['no_limit'] > 0) {
+    $resultsNote .= ' · ' . $counts['no_limit'] . ' without limits';
+}
 
 $facts = static function (array $pairs) use ($e): void {
     echo '<table class="facts">';
@@ -159,7 +172,7 @@ $footer = static function (bool $pageNumbers) use ($e, $company, $version, $numb
     table { border-collapse: collapse; }
 
     /* ---------- letterhead ---------- */
-    .banner img { width: 100%; height: auto; display: block; }
+    .banner img { display: block; }
     .rule-navy { border-top: 1.6pt solid #0f2a55; margin-top: 2mm; height: 0; }
     .rule-blue { border-top: 0.6pt solid #1f6fd1; margin-top: 0.7mm; height: 0; }
 
@@ -307,7 +320,7 @@ $footer = static function (bool $pageNumbers) use ($e, $company, $version, $numb
 
 <!-- ================= letterhead ================= -->
 <?php if ($letterhead): ?>
-    <div class="banner"><img src="<?= $e($letterhead) ?>" alt=""></div>
+    <div class="banner"><img src="<?= $e($letterhead) ?>" alt=""<?php if ($letterheadSize): ?> style="width:<?= $letterheadSize[0] ?>mm;height:<?= $letterheadSize[1] ?>mm;"<?php endif; ?>></div>
 <?php endif; ?>
 <div class="rule-navy"></div>
 <div class="rule-blue"></div>
@@ -319,7 +332,7 @@ $footer = static function (bool $pageNumbers) use ($e, $company, $version, $numb
             <div class="t-for"><?= $e($report['client_name'] ?? '') ?><?= !empty($report['tag']) ? ' · ' . $e($report['tag']) : '' ?></div>
         </td>
         <?php if ($logo): ?>
-            <td class="t-logo" width="22%"><img src="<?= $e($logo) ?>" alt="" style="max-height:13mm;max-width:40mm;"></td>
+            <td class="t-logo" width="27%"><img src="<?= $e($logo) ?>" alt=""<?php if ($logoSize): ?> style="width:<?= $logoSize[0] ?>mm;height:<?= $logoSize[1] ?>mm;"<?php endif; ?>></td>
         <?php endif; ?>
         <td class="t-no" width="34%">Report no. <?= $e($number) ?><br>Issued <?= $e($issued) ?></td>
     </tr>
@@ -334,7 +347,7 @@ $footer = static function (bool $pageNumbers) use ($e, $company, $version, $numb
             <div class="b-line"><?= $e(trim($band[3] . ' ' . ($analysis['severity_reason'] ?? ''))) ?></div>
         </td>
         <td class="chips" width="30%">
-            <?= $e($flagged ? implode(' · ', $flagged) . ' result' . (array_sum($counts) === 1 ? '' : 's') : 'All results within limits') ?>
+            <?= $e($resultsNote) ?>
             <?php if (!empty($report['reviewer_name'])): ?><br>Reviewed by <?= $e($report['reviewer_name']) ?><?php endif; ?>
         </td>
     </tr>

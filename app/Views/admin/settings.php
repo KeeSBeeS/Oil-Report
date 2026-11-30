@@ -30,7 +30,7 @@
                 <label for="letterhead">Letterhead image</label>
                 <input type="file" id="letterhead" name="letterhead" accept="image/png,image/jpeg">
                 <p class="hint">PNG or JPG, under 5 MB. A wide banner of 2200 &times; 300 px, like the one above, fits best.
-                    A client's own letterhead (Clients) is used on that client's reports instead.</p>
+                    A client's logo is shown next to the report title on their reports.</p>
             </div>
             <div class="field">
                 <?php if ($customLetterhead): ?>
