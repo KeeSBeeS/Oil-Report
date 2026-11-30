@@ -1,0 +1,90 @@
+name: Release
+
+# Builds the release zip and publishes it as a GitHub release, which the
+# Update Manager (Settings → Updates) installs from. Start it either by
+# pushing a version tag (e.g. v1.1.0) on main, or with "Run workflow" on main
+# and a version number, in which case the release creates the tag itself.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, e.g. v1.1.0'
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  VERSION: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.version || github.ref_name }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    # A real MySQL for the migration, backup and restore tests.
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: oar_test
+          MYSQL_USER: oar_test
+          MYSQL_PASSWORD: secret
+        ports: ['3306:3306']
+        options: --health-cmd="mysqladmin ping -h 127.0.0.1" --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      OAR_TEST_MYSQL_HOST: 127.0.0.1
+      OAR_TEST_MYSQL_DATABASE: oar_test
+      # The tests create and drop their own databases.
+      OAR_TEST_MYSQL_USERNAME: root
+      OAR_TEST_MYSQL_PASSWORD: root
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The end-to-end test starts from v1.0.0, taken from git history.
+          fetch-depth: 0
+
+      - name: Check version
+        run: |
+          if ! [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version must look like v1.2.3, got '$VERSION'."; exit 1
+          fi
+          if [[ "v$(tr -d '[:space:]' < VERSION)" != "$VERSION" ]]; then
+            echo "::error::The VERSION file says $(cat VERSION), but this release is $VERSION. Bump VERSION first."; exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+              echo "::error::Releases are only made from main."; exit 1
+            fi
+            if git ls-remote --exit-code --tags origin "refs/tags/$VERSION" >/dev/null; then
+              echo "::error::$VERSION already exists. Choose a new version number."; exit 1
+            fi
+          fi
+
+      # The oldest PHP the hosting may run, so nothing newer slips in.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          extensions: mbstring, pdo_mysql, zip, curl
+          coverage: none
+
+      # Never release untested code.
+      - name: Test
+        run: |
+          composer install --prefer-dist --no-interaction --no-progress
+          php tests/run.php
+
+      - name: Build release package
+        run: scripts/build-release.sh "$VERSION"
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.VERSION }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          files: |
+            dist/oil-report-${{ env.VERSION }}.zip
+            dist/oil-report-${{ env.VERSION }}.zip.sha256
+            installer/oil-report-setup.php

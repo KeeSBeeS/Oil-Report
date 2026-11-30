@@ -1,0 +1,54 @@
+<?php
+
+/*
+ * Oil Analysis background tasks, written by the setup file and refreshed by
+ * each update. Run every minute by a DirectAdmin cron job:
+ *
+ *   /usr/local/bin/php OAR_HOME/cron.php >> OAR_HOME/shared/storage/logs/worker.log 2>&1
+ *
+ * Undoes an update that was never finished, then runs the job worker of
+ * whichever release is current (which also checks for updates every hour).
+ */
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit("This script runs from the command line only.\n");
+}
+
+define('OAR_HOME', __DIR__);
+
+require OAR_HOME.'/tools.php';
+
+// An update that was never finished (for example, the browser was closed
+// half way) is undone once its time window has passed.
+$pending = oar_read_php(OAR_HOME.'/update-pending.php');
+if (is_array($pending) && time() > $pending['until']) {
+    oar_revert_pending(OAR_HOME, 'The update was not finished in time, so Oil Analysis switched back.', ! empty($pending['migrated']));
+    $pending = null;
+}
+
+// Maintenance left on with no update in progress (PHP was stopped half way
+// through a switch): lift it after half an hour.
+$maintenance = oar_read_php(OAR_HOME.'/maintenance.php');
+if (! is_array($pending) && is_array($maintenance) && time() - (int) ($maintenance['since'] ?? 0) > 1800) {
+    oar_bring_up(OAR_HOME);
+}
+
+// Never touch the database while an update is being applied or finished.
+if (is_array($pending) || oar_is_down(OAR_HOME)) {
+    exit(0);
+}
+
+$release = oar_read_php(OAR_HOME.'/current.php');
+if (! oar_valid_version($release)) {
+    fwrite(STDERR, "Oil Analysis: current.php does not name a valid release.\n");
+    exit(1);
+}
+
+$worker = OAR_HOME.'/releases/'.$release.'/cron/worker.php';
+if (! is_file($worker)) {
+    fwrite(STDERR, "Oil Analysis: $release has no cron/worker.php.\n");
+    exit(1);
+}
+
+require $worker;

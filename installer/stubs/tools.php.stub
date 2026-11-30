@@ -1,0 +1,270 @@
+<?php
+
+/*
+ * Oil Analysis server tools: plain PHP, no application code.
+ *
+ * Copied to OAR_HOME/tools.php and used by the front door, cron.php and
+ * recovery.php, which must keep working even when a release cannot start.
+ * The application loads this same file from installer/stubs/ for switching
+ * releases and restoring database backups, so there is one implementation.
+ *
+ * Keep it free of PHP features newer than 8.1.
+ */
+
+if (! function_exists('oar_write_php')) {
+    /**
+     * Atomically write a PHP file that returns $value.
+     */
+    function oar_write_php(string $path, mixed $value): void
+    {
+        $temporary = $path.'.tmp-'.bin2hex(random_bytes(4));
+        if (file_put_contents($temporary, '<?php return '.var_export($value, true).";\n", LOCK_EX) === false) {
+            throw new RuntimeException("Could not write $temporary.");
+        }
+        @chmod($temporary, 0600);
+        if (! rename($temporary, $path)) {
+            oar_remove($temporary);
+            throw new RuntimeException("Could not replace $path.");
+        }
+        oar_forget_cached($path);
+    }
+
+    /**
+     * Delete files that may or may not exist.
+     */
+    function oar_remove(string ...$paths): void
+    {
+        foreach ($paths as $path) {
+            if (is_file($path) || is_link($path)) {
+                unlink($path);
+            }
+        }
+    }
+
+    /**
+     * Read a PHP file written by oar_write_php, or null if it doesn't exist.
+     *
+     * The file is read from disk every time rather than with require, so
+     * PHP's opcode cache can never serve an old copy. Shared hosts often
+     * block opcache_invalidate() and only re-check files every minute or so,
+     * which would otherwise keep running the old release after a switch.
+     */
+    function oar_read_php(string $path): mixed
+    {
+        clearstatcache(true, $path);
+        if (! is_file($path)) {
+            return null;
+        }
+
+        return eval('?>'.file_get_contents($path));
+    }
+
+    /**
+     * Make sure PHP's opcode cache never serves an old copy of a file we just changed.
+     */
+    function oar_forget_cached(string $path): void
+    {
+        clearstatcache(true, $path);
+        if (function_exists('opcache_invalidate')) {
+            @opcache_invalidate($path, true);
+        }
+    }
+
+    function oar_valid_version(mixed $version): bool
+    {
+        return is_string($version) && preg_match('/^v[0-9A-Za-z.\-]+$/', $version) === 1;
+    }
+
+    /**
+     * Make $version the active release.
+     */
+    function oar_switch(string $home, string $version): void
+    {
+        if (! oar_valid_version($version) || ! is_file("$home/releases/$version/app/bootstrap.php")) {
+            throw new RuntimeException("Release $version is not installed.");
+        }
+        oar_write_php("$home/current.php", $version);
+    }
+
+    /**
+     * Maintenance mode: while it is on, the front door answers every page
+     * except the ones needed to finish an update with "being updated", and
+     * cron.php leaves the database alone.
+     */
+    function oar_go_down(string $home): void
+    {
+        oar_write_php("$home/maintenance.php", ['since' => time()]);
+    }
+
+    function oar_bring_up(string $home): void
+    {
+        oar_remove("$home/maintenance.php");
+    }
+
+    function oar_is_down(string $home): bool
+    {
+        clearstatcache(true, "$home/maintenance.php");
+
+        return is_file("$home/maintenance.php");
+    }
+
+    /**
+     * The pages that still open during maintenance: the way to finish an
+     * update, and signing in to get there.
+     */
+    function oar_maintenance_allows(string $path): bool
+    {
+        $path = '/'.trim($path, '/');
+
+        return in_array($path, ['/settings/updates', '/settings/updates/finish', '/login', '/logout', '/account/password'], true);
+    }
+
+    /**
+     * Answer "being updated" (503) unless this request may pass during maintenance.
+     */
+    function oar_maintenance_gate(string $home): void
+    {
+        if (! oar_is_down($home)) {
+            return;
+        }
+        $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
+        if (oar_maintenance_allows($path)) {
+            return;
+        }
+
+        http_response_code(503);
+        header('Retry-After: 15');
+        header('Refresh: 15');
+        header('Cache-Control: no-store');
+        header('Content-Type: text/html; charset=utf-8');
+        echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
+        '<meta name="robots" content="noindex"><title>Being updated</title><style>',
+        'body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f6f8fa;color:#0f1720;',
+        'font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;padding:16px;box-sizing:border-box}',
+        'main{width:100%;max-width:28rem;background:#fff;border:1px solid #d5dce4;border-top:3px solid #c8791a;border-radius:6px;padding:24px;text-align:center}',
+        'h1{font-size:1.15rem;margin:0 0 8px}p{margin:0;color:#5b6b7c}</style></head><body><main>',
+        '<h1>Oil Analysis is being updated</h1><p>This takes a few seconds. The page reloads by itself.</p>',
+        '</main></body></html>';
+        exit;
+    }
+
+    /**
+     * Undo an unfinished update: switch back to the release it came from,
+     * restore the database backup if requested, and record why.
+     * $databaseRestored says the caller already restored it.
+     */
+    function oar_revert_pending(string $home, string $reason, bool $restoreDatabase, bool $databaseRestored = false): void
+    {
+        $pending = oar_read_php("$home/update-pending.php");
+        if (! is_array($pending)) {
+            return;
+        }
+
+        oar_switch($home, $pending['from']);
+
+        $restored = $databaseRestored;
+        if ($restoreDatabase && ! $restored && ! empty($pending['backup']) && is_file($pending['backup'])) {
+            oar_restore_backup(oar_pdo(oar_config($home)), $pending['backup']);
+            $restored = true;
+        }
+
+        oar_write_php("$home/update-failed.php", [
+            'version' => $pending['to'],
+            'reason' => $reason,
+            'database_restored' => $restored,
+            'at' => time(),
+        ]);
+        oar_remove("$home/update-pending.php");
+        oar_bring_up($home);
+    }
+
+    /**
+     * The settings file every release shares (OAR_HOME/shared/config.php).
+     *
+     * @return array<string, mixed>
+     */
+    function oar_config(string $home): array
+    {
+        $file = "$home/shared/config.php";
+        if (! is_file($file)) {
+            throw new RuntimeException("The settings file $file is missing.");
+        }
+        $config = (static function (string $file) {
+            return require $file;
+        })($file);
+        if (! is_array($config)) {
+            throw new RuntimeException("The settings file $file does not return the settings.");
+        }
+
+        return $config;
+    }
+
+    /**
+     * @param  array<string, mixed>  $config
+     */
+    function oar_pdo(array $config): PDO
+    {
+        $db = $config['db'] ?? [];
+        $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
+            $db['host'] ?? 'localhost', (int) ($db['port'] ?? 3306), $db['name'] ?? '');
+
+        return new PDO($dsn, (string) ($db['user'] ?? ''), (string) ($db['pass'] ?? ''), [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        ]);
+    }
+
+    /**
+     * Replace every table in the database with the contents of a backup made
+     * by App\Updates\DatabaseBackup. Statements are separated by a line
+     * containing only "-- oar:end".
+     */
+    function oar_restore_backup(PDO $pdo, string $file): void
+    {
+        $handle = gzopen($file, 'rb');
+        if ($handle === false) {
+            throw new RuntimeException("Could not open backup $file.");
+        }
+
+        $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
+        try {
+            // Tables created after the backup (by newer migrations) must go too.
+            foreach ($pdo->query("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->fetchAll(PDO::FETCH_NUM) as $row) {
+                $pdo->exec('DROP TABLE `'.str_replace('`', '``', $row[0]).'`');
+            }
+
+            $statement = '';
+            while (($line = gzgets($handle)) !== false) {
+                if (rtrim($line, "\r\n") === '-- oar:end') {
+                    if (trim($statement) !== '') {
+                        $pdo->exec($statement);
+                    }
+                    $statement = '';
+                } else {
+                    $statement .= $line;
+                }
+            }
+        } finally {
+            gzclose($handle);
+            $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
+        }
+    }
+
+    /**
+     * Installed releases, newest first.
+     *
+     * @return list<string>
+     */
+    function oar_installed_releases(string $home): array
+    {
+        $versions = [];
+        foreach (glob("$home/releases/v*", GLOB_ONLYDIR) ?: [] as $dir) {
+            $version = basename($dir);
+            if (oar_valid_version($version) && is_file("$dir/app/bootstrap.php")) {
+                $versions[] = $version;
+            }
+        }
+        usort($versions, fn ($a, $b) => version_compare(ltrim($b, 'v'), ltrim($a, 'v')));
+
+        return $versions;
+    }
+}

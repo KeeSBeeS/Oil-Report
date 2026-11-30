@@ -1,0 +1,56 @@
+<?php
+
+/*
+ * Oil Analysis front door, written by the setup file and refreshed by each update.
+ *
+ * The code, settings and uploaded files live outside this web folder, in
+ * OAR_HOME. This file loads whichever release current.php names.
+ */
+
+define('OAR_HOME', {{OAR_HOME}});
+define('OAR_WEB', __DIR__);
+
+require OAR_HOME.'/tools.php';
+
+$release = oar_read_php(OAR_HOME.'/current.php');
+if (! oar_valid_version($release)) {
+    http_response_code(500);
+    exit('Oil Analysis: current.php does not name a valid release.');
+}
+$base = OAR_HOME.'/releases/'.$release;
+
+// Releases with the Update Manager start from app/http.php. Older ones
+// (v1.0.0, moved here by the setup file) from their own public_html/index.php.
+$entry = is_file($base.'/app/http.php') ? $base.'/app/http.php' : $base.'/public_html/index.php';
+
+oar_maintenance_gate(OAR_HOME);
+
+// Safety net: while an update is being finished, if the new release cannot
+// even start, switch straight back to the previous one.
+$pending = oar_read_php(OAR_HOME.'/update-pending.php');
+if (is_array($pending) && $pending['to'] === $release && empty($pending['migrated'])) {
+    $revert = function (string $reason): void {
+        oar_revert_pending(OAR_HOME, $reason, false);
+        if (! headers_sent()) {
+            header('Location: /settings/updates', true, 302);
+        } else {
+            echo '<p>The update could not start and Oil Analysis switched back. <a href="/settings/updates">Continue</a></p>';
+        }
+    };
+    register_shutdown_function(function () use ($revert): void {
+        $error = error_get_last();
+        if ($error && in_array($error['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)
+            && is_file(OAR_HOME.'/update-pending.php')) {
+            $revert('The new version crashed while starting: '.$error['message']);
+        }
+    });
+
+    try {
+        require $entry;
+    } catch (Throwable $e) {
+        $revert('The new version could not start: '.$e->getMessage());
+        exit;
+    }
+} else {
+    require $entry;
+}

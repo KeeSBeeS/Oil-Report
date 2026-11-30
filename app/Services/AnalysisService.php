@@ -1,0 +1,575 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Core\Config;
+use App\Repositories\AssetRepository;
+use App\Repositories\LimitRepository;
+use RuntimeException;
+
+/**
+ * Two-stage analysis pipeline.
+ *
+ * Stage 1 - EXTRACTION. The model reads the lab PDF text and returns only
+ *           the measured values it can actually see, as strict JSON. It is
+ *           explicitly forbidden from judging, inferring or filling gaps.
+ *
+ * Stage 2 - EVALUATION in PHP. We compare every extracted value against the
+ *           limits table. All pass/caution/critical flags and the overall
+ *           severity are computed in code, never by the model. This is what
+ *           makes reports reproducible and defensible.
+ *
+ * Stage 3 - NARRATION. The model writes the interpretation and recommendations
+ *           given the flags we already calculated. It cannot change a flag.
+ */
+final class AnalysisService
+{
+    public const PROMPT_VERSION = 'v1.0';
+
+    private OpenAiClient    $ai;
+    private LimitRepository $limits;
+    private AssetRepository $assets;
+
+    public function __construct()
+    {
+        $this->ai     = new OpenAiClient();
+        $this->limits = new LimitRepository();
+        $this->assets = new AssetRepository();
+    }
+
+    /**
+     * Run the full pipeline for one sample.
+     *
+     * @param array $sample joined sample+asset+client row
+     * @return array{analysis:array, severity:string, raw:string, usage:array, model:string}
+     */
+    public function analyse(array $sample): array
+    {
+        $text = (string) ($sample['extracted_text'] ?? '');
+        if (trim($text) === '') {
+            throw new RuntimeException('No text was extracted from this PDF, so it cannot be analysed.');
+        }
+
+        $application = (string) ($sample['application'] ?? 'other');
+        $clientId    = (int) $sample['client_id'];
+        $model       = (string) Config::get('openai.model', 'gpt-4o');
+
+        // ---------- Stage 1: extraction ----------
+        $extraction = $this->extractValues($text, $sample, $model);
+
+        // ---------- Stage 2: deterministic evaluation ----------
+        $limitSet = $this->limits->effective($application, $clientId);
+        $evaluated = $this->evaluate($extraction, $limitSet, $sample);
+
+        // ---------- Stage 3: narration ----------
+        $narrative = $this->narrate($evaluated, $sample, $model);
+
+        $analysis = [
+            'schema_version'  => self::PROMPT_VERSION,
+            'generated_at'    => date('c'),
+            'application'     => $application,
+            'sample'          => $evaluated['sample_meta'],
+            'wear_metals'     => $evaluated['wear_metals'],
+            'contamination'   => $evaluated['contamination'],
+            'fluid_properties'=> $evaluated['fluid_properties'],
+            'additives'       => $evaluated['additives'],
+            'particle_count'  => $evaluated['particle_count'],
+            'severity'        => $evaluated['severity'],
+            'severity_reason' => $evaluated['severity_reason'],
+            'summary'         => $narrative['summary'] ?? '',
+            'findings'        => $narrative['findings'] ?? [],
+            'recommendations' => $narrative['recommendations'] ?? [],
+            'next_sample'     => $narrative['next_sample'] ?? '',
+            'data_gaps'       => $evaluated['data_gaps'],
+        ];
+
+        return [
+            'analysis' => $analysis,
+            'severity' => $evaluated['severity'],
+            'raw'      => $extraction['_raw'] . "\n\n---NARRATIVE---\n\n" . ($narrative['_raw'] ?? ''),
+            'usage'    => [
+                'prompt' => ($extraction['_usage']['prompt'] ?? 0) + ($narrative['_usage']['prompt'] ?? 0),
+                'output' => ($extraction['_usage']['output'] ?? 0) + ($narrative['_usage']['output'] ?? 0),
+            ],
+            'model'    => $model,
+        ];
+    }
+
+    // =================================================================
+    // STAGE 1 - EXTRACTION
+    // =================================================================
+
+    private function extractValues(string $text, array $sample, string $model): array
+    {
+        $system = <<<SYS
+        You are a data extraction engine for used-oil analysis laboratory reports.
+
+        Your ONLY job is to transcribe measured values that appear in the report text.
+
+        Absolute rules:
+        - Report a value ONLY if it appears explicitly in the text. Never infer,
+          estimate, calculate or remember a value.
+        - If a parameter is not present, omit it entirely. Do not guess and do not
+          output zero as a stand-in for missing.
+        - Do NOT judge whether a value is good or bad. Do NOT add commentary.
+        - Preserve the units exactly as printed. If a unit is absent, set unit to null.
+        - Element symbols must use standard notation: Fe, Cu, Pb, Cr, Al, Sn, Ni, Ag,
+          Si, Na, K, B, Ca, Mg, Zn, P, Mo, Ba, Ti, V, Mn, Cd, Sb, W.
+        - ISO 4406 cleanliness codes must be transcribed in full, e.g. "19/17/14".
+        - Dates must be ISO format YYYY-MM-DD. If ambiguous, leave null.
+
+        Return JSON only. No prose, no markdown fences.
+        SYS;
+
+        $schema = [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'required' => ['lab_name','sample_no','sample_date','machine_hours','oil_hours',
+                           'oil_type','oil_changed','elements','fluid_properties','particle_count','notes_from_lab'],
+            'properties' => [
+                'lab_name'      => ['type' => ['string','null']],
+                'sample_no'     => ['type' => ['string','null']],
+                'sample_date'   => ['type' => ['string','null']],
+                'machine_hours' => ['type' => ['number','null']],
+                'oil_hours'     => ['type' => ['number','null']],
+                'oil_type'      => ['type' => ['string','null']],
+                'oil_changed'   => ['type' => ['boolean','null']],
+                'elements' => [
+                    'type'  => 'array',
+                    'items' => [
+                        'type' => 'object',
+                        'additionalProperties' => false,
+                        'required' => ['symbol','value','unit'],
+                        'properties' => [
+                            'symbol' => ['type' => 'string'],
+                            'value'  => ['type' => 'number'],
+                            'unit'   => ['type' => ['string','null']],
+                        ],
+                    ],
+                ],
+                'fluid_properties' => [
+                    'type'  => 'array',
+                    'items' => [
+                        'type' => 'object',
+                        'additionalProperties' => false,
+                        'required' => ['parameter','value','unit'],
+                        'properties' => [
+                            'parameter' => [
+                                'type' => 'string',
+                                'description' => 'One of: visc40, visc100, vi, tbn, an, water_ppm, water_pct, '
+                                    . 'soot_pct, fuel_dilution_pct, oxidation, nitration, sulphation, '
+                                    . 'flash_point, bdv_kv, ift_mn_m, rpvot_pct, glycol_pct',
+                            ],
+                            'value' => ['type' => 'number'],
+                            'unit'  => ['type' => ['string','null']],
+                        ],
+                    ],
+                ],
+                'particle_count' => [
+                    'type' => ['object','null'],
+                    'additionalProperties' => false,
+                    'required' => ['iso_code','c4','c6','c14'],
+                    'properties' => [
+                        'iso_code' => ['type' => ['string','null']],
+                        'c4'  => ['type' => ['number','null']],
+                        'c6'  => ['type' => ['number','null']],
+                        'c14' => ['type' => ['number','null']],
+                    ],
+                ],
+                'notes_from_lab' => ['type' => ['string','null']],
+            ],
+        ];
+
+        $context = sprintf(
+            "Equipment context (for reference only, do not treat as measured data):\n"
+            . "- Unit tag: %s\n- Application: %s\n- Component: %s\n- Oil in service: %s %s\n",
+            $sample['tag'] ?? 'unknown',
+            $sample['application'] ?? 'unknown',
+            $sample['component_type'] ?? 'unknown',
+            $sample['oil_type'] ?? '',
+            $sample['oil_grade'] ?? ''
+        );
+
+        $response = $this->ai->chat([
+            'model'       => $model,
+            'temperature' => 0,
+            'max_tokens'  => (int) Config::get('openai.max_tokens', 4000),
+            'response_format' => [
+                'type' => 'json_schema',
+                'json_schema' => [
+                    'name'   => 'lab_extraction',
+                    'strict' => true,
+                    'schema' => $schema,
+                ],
+            ],
+            'messages' => [
+                ['role' => 'system', 'content' => $system],
+                ['role' => 'user',   'content' => $context . "\n\nLABORATORY REPORT TEXT:\n\n" . $text],
+            ],
+        ]);
+
+        $raw    = OpenAiClient::textFrom($response);
+        $parsed = json_decode($raw, true);
+
+        if (!is_array($parsed)) {
+            throw new RuntimeException('The extraction step returned data that could not be read.');
+        }
+
+        $parsed['_raw']   = $raw;
+        $parsed['_usage'] = OpenAiClient::usageFrom($response);
+        return $parsed;
+    }
+
+    // =================================================================
+    // STAGE 2 - DETERMINISTIC EVALUATION (no model involvement)
+    // =================================================================
+
+    /**
+     * Compare every extracted value to the limits table.
+     * This is the authoritative source of every status flag in the report.
+     */
+    private function evaluate(array $extraction, array $limitSet, array $sample): array
+    {
+        $wearMetals    = [];
+        $contamination = [];
+        $additives     = [];
+        $fluidProps    = [];
+        $dataGaps      = [];
+
+        $worst = 'normal';
+
+        // ---- elements ----
+        foreach (($extraction['elements'] ?? []) as $el) {
+            if (!isset($el['symbol'], $el['value'])) {
+                continue;
+            }
+            $symbol = trim((string) $el['symbol']);
+            $value  = (float) $el['value'];
+            $limit  = $limitSet[$symbol] ?? null;
+
+            $row = [
+                'parameter'      => $symbol,
+                'label'          => ElementInfo::name($symbol),
+                'value'          => $value,
+                'unit'           => $el['unit'] ?? ($limit['unit'] ?? 'ppm'),
+                'caution_at'     => $limit['caution_max']  ?? null,
+                'critical_at'    => $limit['critical_max'] ?? null,
+                'status'         => 'ok',
+                'limit_source'   => $limit['source'] ?? null,
+                'probable_source'=> ElementInfo::source($symbol, (string) ($sample['application'] ?? 'other')),
+            ];
+
+            if ($limit !== null) {
+                $row['status'] = $this->statusFor($value, $limit);
+            } else {
+                $row['status'] = 'no_limit';
+                $dataGaps[] = "No limit is configured for {$symbol} on this application.";
+            }
+
+            $worst = $this->escalate($worst, $row['status']);
+
+            $category = $limit['category'] ?? ElementInfo::category($symbol);
+            if ($category === 'contaminant') {
+                $contamination[] = $row;
+            } elseif ($category === 'additive') {
+                $additives[] = $row;
+            } else {
+                $wearMetals[] = $row;
+            }
+        }
+
+        // ---- fluid properties ----
+        foreach (($extraction['fluid_properties'] ?? []) as $fp) {
+            if (!isset($fp['parameter'], $fp['value'])) {
+                continue;
+            }
+            $param = trim((string) $fp['parameter']);
+            $value = (float) $fp['value'];
+            $limit = $limitSet[$param] ?? null;
+
+            $row = [
+                'parameter'   => $param,
+                'label'       => ElementInfo::propertyName($param),
+                'value'       => $value,
+                'unit'        => $fp['unit'] ?? ($limit['unit'] ?? ''),
+                'caution_at'  => $limit['caution_max']  ?? ($limit['caution_min']  ?? null),
+                'critical_at' => $limit['critical_max'] ?? ($limit['critical_min'] ?? null),
+                'status'      => 'ok',
+                'limit_source'=> $limit['source'] ?? null,
+            ];
+
+            if ($limit !== null) {
+                $row['status'] = $this->statusFor($value, $limit);
+            } else {
+                $row['status'] = 'no_limit';
+            }
+
+            $worst = $this->escalate($worst, $row['status']);
+
+            // Water and fuel dilution read as contamination, not fluid condition.
+            if (in_array($param, ['water_ppm','water_pct','fuel_dilution_pct','soot_pct','glycol_pct'], true)) {
+                $contamination[] = $row;
+            } else {
+                $fluidProps[] = $row;
+            }
+        }
+
+        // ---- particle count / ISO 4406 ----
+        $particle = null;
+        $pc = $extraction['particle_count'] ?? null;
+        if (is_array($pc) && !empty($pc['iso_code'])) {
+            $particle = [
+                'iso_code' => (string) $pc['iso_code'],
+                'c4'       => $pc['c4']  ?? null,
+                'c6'       => $pc['c6']  ?? null,
+                'c14'      => $pc['c14'] ?? null,
+                'standard' => 'ISO 4406:2021',
+            ];
+        }
+
+        // ---- data gaps ----
+        if (empty($extraction['elements'])) {
+            $dataGaps[] = 'No elemental (spectrometric) results were found in this report.';
+        }
+        if (empty($extraction['fluid_properties'])) {
+            $dataGaps[] = 'No fluid property results (viscosity, TBN/AN, water) were found.';
+        }
+        if (($sample['application'] ?? 'other') === 'other') {
+            $dataGaps[] = 'The asset application is not set, so generic limits were used. '
+                        . 'Assign the correct application for accurate limits.';
+        }
+
+        $reason = $this->severityReason($worst, array_merge($wearMetals, $contamination, $fluidProps));
+
+        return [
+            'sample_meta' => [
+                'lab_name'      => $extraction['lab_name']      ?? $sample['lab_name'] ?? null,
+                'sample_no'     => $extraction['sample_no']     ?? $sample['lab_sample_no'] ?? null,
+                'sample_date'   => $extraction['sample_date']   ?? $sample['sample_date'] ?? null,
+                'machine_hours' => $extraction['machine_hours'] ?? $sample['machine_hours'] ?? null,
+                'oil_hours'     => $extraction['oil_hours']     ?? $sample['oil_hours'] ?? null,
+                'oil_type'      => $extraction['oil_type']      ?? $sample['oil_type'] ?? null,
+                'oil_changed'   => $extraction['oil_changed']   ?? (bool) ($sample['oil_changed'] ?? false),
+                'lab_notes'     => $extraction['notes_from_lab'] ?? null,
+            ],
+            'wear_metals'      => $wearMetals,
+            'contamination'    => $contamination,
+            'additives'        => $additives,
+            'fluid_properties' => $fluidProps,
+            'particle_count'   => $particle,
+            'severity'         => $worst,
+            'severity_reason'  => $reason,
+            'data_gaps'        => array_values(array_unique($dataGaps)),
+        ];
+    }
+
+    /** Compare one value against one limit row. */
+    private function statusFor(float $value, array $limit): string
+    {
+        $direction = (string) ($limit['direction'] ?? 'upper');
+
+        $cMax  = $limit['caution_max']  !== null ? (float) $limit['caution_max']  : null;
+        $crMax = $limit['critical_max'] !== null ? (float) $limit['critical_max'] : null;
+        $cMin  = $limit['caution_min']  !== null ? (float) $limit['caution_min']  : null;
+        $crMin = $limit['critical_min'] !== null ? (float) $limit['critical_min'] : null;
+
+        if ($direction === 'upper') {
+            if ($crMax !== null && $value >= $crMax) {
+                return 'critical';
+            }
+            if ($cMax !== null && $value >= $cMax) {
+                return 'caution';
+            }
+            return 'ok';
+        }
+
+        if ($direction === 'lower') {
+            if ($crMin !== null && $value <= $crMin) {
+                return 'critical';
+            }
+            if ($cMin !== null && $value <= $cMin) {
+                return 'caution';
+            }
+            return 'ok';
+        }
+
+        // band: needs a reference (new oil) value which we do not reliably have,
+        // so we only flag when explicit bounds are configured.
+        if ($crMin !== null && $value <= $crMin) {
+            return 'critical';
+        }
+        if ($crMax !== null && $value >= $crMax) {
+            return 'critical';
+        }
+        if ($cMin !== null && $value <= $cMin) {
+            return 'caution';
+        }
+        if ($cMax !== null && $value >= $cMax) {
+            return 'caution';
+        }
+        return 'ok';
+    }
+
+    /** Roll a per-parameter status into the overall report severity. */
+    private function escalate(string $current, string $status): string
+    {
+        $rank = ['normal' => 0, 'monitor' => 1, 'caution' => 2, 'critical' => 3];
+        $map  = ['ok' => 'normal', 'no_limit' => 'normal', 'caution' => 'caution', 'critical' => 'critical'];
+        $candidate = $map[$status] ?? 'normal';
+
+        return $rank[$candidate] > $rank[$current] ? $candidate : $current;
+    }
+
+    private function severityReason(string $severity, array $rows): string
+    {
+        $flagged = array_filter($rows, static fn(array $r): bool => in_array($r['status'], ['caution','critical'], true));
+
+        if ($severity === 'normal' || $flagged === []) {
+            return 'All measured parameters are within the configured limits for this application.';
+        }
+
+        $names = array_map(
+            static fn(array $r): string => sprintf('%s (%s %s)', $r['label'], $r['value'], $r['unit']),
+            $flagged
+        );
+
+        return sprintf(
+            'Severity is %s because %d parameter(s) exceeded configured limits: %s.',
+            strtoupper($severity),
+            count($flagged),
+            implode(', ', array_slice($names, 0, 8))
+        );
+    }
+
+    // =================================================================
+    // STAGE 3 - NARRATION
+    // =================================================================
+
+    private function narrate(array $evaluated, array $sample, string $model): array
+    {
+        $system = <<<SYS
+        You are a certified lubrication analyst (MLA II / OMA I level) writing the
+        interpretation section of a used-oil analysis report for a maintenance team.
+
+        You are given results that have ALREADY been evaluated against the client's
+        configured limits. The status flags and the overall severity are final.
+
+        Absolute rules:
+        - NEVER contradict, re-rate or second-guess a status flag or the severity.
+          If a value is flagged 'ok', do not call it elevated. If the severity is
+          'normal', do not write an alarming summary.
+        - Only discuss parameters that appear in the data given to you.
+        - Do not invent values, limits, trends or history that are not provided.
+        - Where a wear metal is flagged, explain the likely component source for
+          this application, and state it as a possibility, not a diagnosis.
+        - Recommendations must be specific and actionable for a maintenance planner
+          (e.g. "resample at 250 hours", "inspect the air intake for leaks",
+          "check the oil cooler for internal leakage"). Avoid vague advice.
+        - Write in clear, plain professional English. No marketing language.
+        - Reference standards only where relevant: ISO 4406:2021 for cleanliness,
+          ASTM D445 viscosity, ASTM D2896 TBN, ASTM D664 AN, ASTM D6304 water,
+          ASTM D7720 for limit derivation.
+
+        Return JSON only. No prose, no markdown fences.
+        SYS;
+
+        $schema = [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'required' => ['summary','findings','recommendations','next_sample'],
+            'properties' => [
+                'summary' => [
+                    'type' => 'string',
+                    'description' => 'Two to four sentences stating the overall condition and the single most important issue, consistent with the given severity.',
+                ],
+                'findings' => [
+                    'type'  => 'array',
+                    'items' => [
+                        'type' => 'object',
+                        'additionalProperties' => false,
+                        'required' => ['heading','detail'],
+                        'properties' => [
+                            'heading' => ['type' => 'string'],
+                            'detail'  => ['type' => 'string'],
+                        ],
+                    ],
+                ],
+                'recommendations' => [
+                    'type'  => 'array',
+                    'items' => [
+                        'type' => 'object',
+                        'additionalProperties' => false,
+                        'required' => ['action','priority'],
+                        'properties' => [
+                            'action'   => ['type' => 'string'],
+                            'priority' => ['type' => 'string', 'enum' => ['immediate','high','routine','monitor']],
+                        ],
+                    ],
+                ],
+                'next_sample' => [
+                    'type' => 'string',
+                    'description' => 'Recommended resampling interval, e.g. "Resample at the next 250-hour service."',
+                ],
+            ],
+        ];
+
+        $payload = [
+            'equipment' => [
+                'tag'          => $sample['tag'] ?? null,
+                'application'  => $sample['application'] ?? 'other',
+                'component'    => $sample['component_type'] ?? null,
+                'manufacturer' => $sample['manufacturer'] ?? null,
+                'model'        => $sample['model'] ?? null,
+                'oil'          => trim(($sample['oil_type'] ?? '') . ' ' . ($sample['oil_grade'] ?? '')),
+            ],
+            'sample'           => $evaluated['sample_meta'],
+            'severity'         => $evaluated['severity'],
+            'severity_reason'  => $evaluated['severity_reason'],
+            'wear_metals'      => $evaluated['wear_metals'],
+            'contamination'    => $evaluated['contamination'],
+            'fluid_properties' => $evaluated['fluid_properties'],
+            'additives'        => $evaluated['additives'],
+            'particle_count'   => $evaluated['particle_count'],
+            'data_gaps'        => $evaluated['data_gaps'],
+        ];
+
+        $response = $this->ai->chat([
+            'model'       => $model,
+            'temperature' => (float) Config::get('openai.temperature', 0.2),
+            'max_tokens'  => (int) Config::get('openai.max_tokens', 4000),
+            'response_format' => [
+                'type' => 'json_schema',
+                'json_schema' => [
+                    'name'   => 'oil_narrative',
+                    'strict' => true,
+                    'schema' => $schema,
+                ],
+            ],
+            'messages' => [
+                ['role' => 'system', 'content' => $system],
+                ['role' => 'user',   'content' => "EVALUATED RESULTS:\n\n"
+                    . json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)],
+            ],
+        ]);
+
+        $raw    = OpenAiClient::textFrom($response);
+        $parsed = json_decode($raw, true);
+
+        if (!is_array($parsed)) {
+            // Narration is non-critical; degrade gracefully rather than failing the job.
+            return [
+                'summary'         => $evaluated['severity_reason'],
+                'findings'        => [],
+                'recommendations' => [],
+                'next_sample'     => '',
+                '_raw'            => $raw,
+                '_usage'          => OpenAiClient::usageFrom($response),
+            ];
+        }
+
+        $parsed['_raw']   = $raw;
+        $parsed['_usage'] = OpenAiClient::usageFrom($response);
+        return $parsed;
+    }
+}

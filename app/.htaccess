@@ -1,0 +1,3 @@
+# This directory must never be web-reachable.
+Require all denied
+Deny from all
