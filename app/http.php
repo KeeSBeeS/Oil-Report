@@ -103,6 +103,7 @@ $router->post('/users/{id}/delete', [UserController::class, 'delete']);
 $router->get('/settings',            [SettingsController::class, 'index']);
 $router->post('/settings',           [SettingsController::class, 'save']);
 $router->get('/settings/letterhead/preview', [SettingsController::class, 'letterheadPreview']);
+$router->post('/settings/ai/test',   [SettingsController::class, 'testAi']);
 $router->get('/limits',              [SettingsController::class, 'limits']);
 $router->post('/limits',             [SettingsController::class, 'saveLimit']);
 $router->post('/limits/{id}/delete', [SettingsController::class, 'deleteLimit']);

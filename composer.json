@@ -5,12 +5,14 @@
     "license": "proprietary",
     "require": {
         "php": ">=8.1",
-        "ext-pdo": "*",
-        "ext-json": "*",
         "ext-curl": "*",
+        "ext-json": "*",
         "ext-mbstring": "*",
-        "smalot/pdfparser": "^2.10",
-        "mpdf/mpdf": "^8.2"
+        "ext-pdo": "*",
+        "anthropic-ai/sdk": "^1.14",
+        "guzzlehttp/guzzle": "^7.9",
+        "mpdf/mpdf": "^8.2",
+        "smalot/pdfparser": "^2.10"
     },
     "suggest": {
         "spomky-labs/otphp": "Adds TOTP two-factor authentication for staff accounts",

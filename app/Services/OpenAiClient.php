@@ -16,15 +16,43 @@ final class OpenAiClient
     private string $baseUrl;
     private int    $timeout;
 
-    public function __construct()
+    /** @param string|null $apiKey the key from Settings; null reads config.php */
+    public function __construct(?string $apiKey = null)
     {
-        $this->apiKey  = (string) Config::get('openai.api_key', '');
+        $this->apiKey  = $apiKey ?? (string) Config::get('openai.api_key', '');
         $this->baseUrl = rtrim((string) Config::get('openai.base_url', 'https://api.openai.com/v1'), '/');
         $this->timeout = (int) Config::get('openai.timeout', 120);
 
         if ($this->apiKey === '' || str_starts_with($this->apiKey, 'sk-YOUR')) {
-            throw new RuntimeException('OpenAI API key is not configured in app/config.php.');
+            throw new RuntimeException('No OpenAI API key is saved. Add it under Settings → AI for reading lab reports.');
         }
+    }
+
+    /** Look a model up, to check the key and model work. Throws with a message for the person. */
+    public function model(string $id): array
+    {
+        $ch = curl_init($this->baseUrl . '/models/' . rawurlencode($id));
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 20,
+            CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . $this->apiKey],
+        ]);
+        $response = curl_exec($ch);
+        $status   = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $error    = curl_error($ch);
+        curl_close($ch);
+
+        if ($response === false) {
+            throw new RuntimeException('Could not reach OpenAI: ' . $error);
+        }
+        $decoded = json_decode((string) $response, true);
+
+        return match (true) {
+            $status === 200 && is_array($decoded) => $decoded,
+            $status === 401 => throw new RuntimeException('OpenAI did not accept the API key. Check you copied all of it.'),
+            $status === 404 => throw new RuntimeException('OpenAI does not know this model. Check the model name in Settings.'),
+            default => throw new RuntimeException('OpenAI answered with an error (' . ($decoded['error']['message'] ?? 'HTTP ' . $status) . ').'),
+        };
     }
 
     /**

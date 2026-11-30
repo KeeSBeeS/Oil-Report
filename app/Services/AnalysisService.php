@@ -6,10 +6,15 @@ namespace App\Services;
 use App\Core\Config;
 use App\Repositories\AssetRepository;
 use App\Repositories\LimitRepository;
+use App\Services\Ai\AiSettings;
+use App\Services\Ai\JsonModel;
 use RuntimeException;
 
 /**
  * Two-stage analysis pipeline.
+ *
+ * The model is Claude or OpenAI, chosen under Settings → AI for reading lab
+ * reports (App\Services\Ai). Claude also gets the PDF itself.
  *
  * Stage 1 - EXTRACTION. The model reads the lab PDF text and returns only
  *           the measured values it can actually see, as strict JSON. It is
@@ -27,13 +32,14 @@ final class AnalysisService
 {
     public const PROMPT_VERSION = 'v1.0';
 
-    private OpenAiClient    $ai;
+    private JsonModel       $ai;
     private LimitRepository $limits;
     private AssetRepository $assets;
 
-    public function __construct()
+    /** @param JsonModel|null $ai the model to use; null = the one chosen in Settings */
+    public function __construct(?JsonModel $ai = null)
     {
-        $this->ai     = new OpenAiClient();
+        $this->ai     = $ai ?? AiSettings::make();
         $this->limits = new LimitRepository();
         $this->assets = new AssetRepository();
     }
@@ -47,23 +53,23 @@ final class AnalysisService
     public function analyse(array $sample): array
     {
         $text = (string) ($sample['extracted_text'] ?? '');
-        if (trim($text) === '') {
+        $pdf  = $this->pdfPath($sample);
+        if (trim($text) === '' && !($pdf !== null && $this->ai->readsPdfs())) {
             throw new RuntimeException('No text was extracted from this PDF, so it cannot be analysed.');
         }
 
         $application = (string) ($sample['application'] ?? 'other');
         $clientId    = (int) $sample['client_id'];
-        $model       = (string) Config::get('openai.model', 'gpt-4o');
-
         // ---------- Stage 1: extraction ----------
-        $extraction = $this->extractValues($text, $sample, $model);
+        $extraction = $this->extractValues($text, $sample, $pdf);
+        $model      = (string) ($extraction['_model'] ?? '');
 
         // ---------- Stage 2: deterministic evaluation ----------
         $limitSet = $this->limits->effective($application, $clientId);
         $evaluated = $this->evaluate($extraction, $limitSet, $sample);
 
         // ---------- Stage 3: narration ----------
-        $narrative = $this->narrate($evaluated, $sample, $model);
+        $narrative = $this->narrate($evaluated, $sample);
 
         $analysis = [
             'schema_version'  => self::PROMPT_VERSION,
@@ -100,7 +106,16 @@ final class AnalysisService
     // STAGE 1 - EXTRACTION
     // =================================================================
 
-    private function extractValues(string $text, array $sample, string $model): array
+    /** The uploaded lab report, if it is still on disk. */
+    private function pdfPath(array $sample): ?string
+    {
+        $name = (string) ($sample['stored_name'] ?? '');
+        $path = (string) Config::get('paths.uploads') . '/' . basename($name);
+
+        return $name !== '' && is_file($path) ? $path : null;
+    }
+
+    private function extractValues(string $text, array $sample, ?string $pdf): array
     {
         $system = <<<SYS
         You are a data extraction engine for used-oil analysis laboratory reports.
@@ -191,33 +206,19 @@ final class AnalysisService
             $sample['oil_grade'] ?? ''
         );
 
-        $response = $this->ai->chat([
-            'model'       => $model,
-            'temperature' => 0,
-            'max_tokens'  => (int) Config::get('openai.max_tokens', 4000),
-            'response_format' => [
-                'type' => 'json_schema',
-                'json_schema' => [
-                    'name'   => 'lab_extraction',
-                    'strict' => true,
-                    'schema' => $schema,
-                ],
-            ],
-            'messages' => [
-                ['role' => 'system', 'content' => $system],
-                ['role' => 'user',   'content' => $context . "\n\nLABORATORY REPORT TEXT:\n\n" . $text],
-            ],
-        ]);
+        $reportText = trim($text) !== ''
+            ? $text
+            : '(This PDF has no text layer. Read the values from the attached PDF.)';
+        $result = $this->ai->json('lab_extraction', $system, $context . "\n\nLABORATORY REPORT TEXT:\n\n" . $reportText, $schema, $pdf, 0.0);
 
-        $raw    = OpenAiClient::textFrom($response);
-        $parsed = json_decode($raw, true);
-
-        if (!is_array($parsed)) {
+        if ($result['data'] === null) {
             throw new RuntimeException('The extraction step returned data that could not be read.');
         }
 
-        $parsed['_raw']   = $raw;
-        $parsed['_usage'] = OpenAiClient::usageFrom($response);
+        $parsed = $result['data'];
+        $parsed['_raw']   = $result['raw'];
+        $parsed['_usage'] = $result['usage'];
+        $parsed['_model'] = $result['model'];
         return $parsed;
     }
 
@@ -446,7 +447,7 @@ final class AnalysisService
     // STAGE 3 - NARRATION
     // =================================================================
 
-    private function narrate(array $evaluated, array $sample, string $model): array
+    private function narrate(array $evaluated, array $sample): array
     {
         $system = <<<SYS
         You are a certified lubrication analyst (MLA II / OMA I level) writing the
@@ -534,42 +535,24 @@ final class AnalysisService
             'data_gaps'        => $evaluated['data_gaps'],
         ];
 
-        $response = $this->ai->chat([
-            'model'       => $model,
-            'temperature' => (float) Config::get('openai.temperature', 0.2),
-            'max_tokens'  => (int) Config::get('openai.max_tokens', 4000),
-            'response_format' => [
-                'type' => 'json_schema',
-                'json_schema' => [
-                    'name'   => 'oil_narrative',
-                    'strict' => true,
-                    'schema' => $schema,
-                ],
-            ],
-            'messages' => [
-                ['role' => 'system', 'content' => $system],
-                ['role' => 'user',   'content' => "EVALUATED RESULTS:\n\n"
-                    . json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)],
-            ],
-        ]);
+        $result = $this->ai->json('oil_narrative', $system, "EVALUATED RESULTS:\n\n"
+            . json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), $schema, null, (float) Config::get('openai.temperature', 0.2));
 
-        $raw    = OpenAiClient::textFrom($response);
-        $parsed = json_decode($raw, true);
-
-        if (!is_array($parsed)) {
+        if ($result['data'] === null) {
             // Narration is non-critical; degrade gracefully rather than failing the job.
             return [
                 'summary'         => $evaluated['severity_reason'],
                 'findings'        => [],
                 'recommendations' => [],
                 'next_sample'     => '',
-                '_raw'            => $raw,
-                '_usage'          => OpenAiClient::usageFrom($response),
+                '_raw'            => $result['raw'],
+                '_usage'          => $result['usage'],
             ];
         }
 
-        $parsed['_raw']   = $raw;
-        $parsed['_usage'] = OpenAiClient::usageFrom($response);
+        $parsed = $result['data'];
+        $parsed['_raw']   = $result['raw'];
+        $parsed['_usage'] = $result['usage'];
         return $parsed;
     }
 }

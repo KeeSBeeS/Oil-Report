@@ -157,15 +157,19 @@ function handleAnalyse(int $sampleId): void
         $result    = $extractor->extract($path);
 
         if ($result['scanned']) {
-            // Scanned PDF: no usable text layer.
-            throw new RuntimeException(
-                'This PDF has no readable text layer, so it appears to be a scan. '
-                . 'Upload a text-based PDF from the laboratory, or paste the results manually.'
-            );
+            // Scanned PDF: no usable text layer. Claude reads the PDF itself (vision); OpenAI cannot.
+            if (!\App\Services\Ai\AiSettings::make()->readsPdfs()) {
+                throw new RuntimeException(
+                    'This PDF has no readable text layer, so it appears to be a scan. '
+                    . 'Upload a text-based PDF from the laboratory, or choose Claude under Settings → AI for reading lab reports, which reads scans.'
+                );
+            }
+            $samples->saveExtraction($sampleId, '', 'vision', $result['pages']);
+            $sample['extracted_text'] = '';
+        } else {
+            $samples->saveExtraction($sampleId, $result['text'], $result['method'], $result['pages']);
+            $sample['extracted_text'] = $result['text'];
         }
-
-        $samples->saveExtraction($sampleId, $result['text'], $result['method'], $result['pages']);
-        $sample['extracted_text'] = $result['text'];
     }
 
     // ---- 2. analysis ----
