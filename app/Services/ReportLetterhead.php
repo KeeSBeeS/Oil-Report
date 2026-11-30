@@ -11,20 +11,22 @@ use App\Core\Database;
  * letterhead image across the top of the first page, and the company's
  * contact details with a short disclaimer in the footer of every page.
  *
- * Set under Settings → Report letterhead. Empty fields use DEFAULTS (the
- * same company details as the ViscoPen reports). The image is, in order:
- * the client's own letterhead (Clients), the one uploaded in Settings, or
- * the standard one (Report/letterhead.jpg: the ViscoPen letterhead with an
- * "Oil Analysis" mark instead of the RapidX ViscoPen logo).
+ * Set under Settings → Report letterhead. Empty fields use DEFAULTS:
+ * ISO-Reliability Partners (the owner's details; the same address and phone
+ * as its Yateks Africa division). A default that is empty is left off the
+ * report. The image is, in order: the client's own letterhead (Clients), the
+ * one uploaded in Settings, or the standard one (Report/letterhead.jpg: the
+ * "Oil Analysis" mark and the ISO-Reliability Partners logo, built by
+ * design/letterhead/make-letterhead.php).
  */
 final class ReportLetterhead
 {
     public const DEFAULTS = [
-        'report_company'    => 'Yateks® Africa - A Division of ISO-Reliability Partners',
+        'report_company'    => 'ISO-Reliability Partners',
         'report_address'    => 'Unit C7 & C8 MotorCity Germiston, Germiston West, Gauteng, 1401',
         'report_phone'      => '010 449 6414',
-        'report_email'      => 'info@yateksafrica.co.za',
-        'report_website'    => 'www.yateksafrica.co.za',
+        'report_email'      => 'info@iiso.co.za',
+        'report_website'    => '',
         'report_disclaimer' => 'Oil analysis shows trends and probable conditions. It does not replace inspection of the equipment.',
     ];
 

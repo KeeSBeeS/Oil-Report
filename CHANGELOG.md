@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.1
+
+The report letterhead is ISO-Reliability Partners'.
+
+- The standard letterhead has the ISO-Reliability Partners shield and name on the right, in place of the Yateks
+  Africa logo (`design/letterhead/make-letterhead.php` builds it from the owner's logo file).
+- Footer defaults: ISO-Reliability Partners, Unit C7 & C8 MotorCity Germiston, Germiston West, Gauteng, 1401,
+  Tel 010 449 6414, info@iiso.co.za. There is no standard website; a website entered in Settings → Report
+  letterhead is shown after the email.
+- The footer leaves out an empty address, phone, email or website instead of showing a blank.
+
 ## v1.2.0
 
 Oil analysis reports on a letterhead, laid out like the RapidX ViscoPen web portal's reports.

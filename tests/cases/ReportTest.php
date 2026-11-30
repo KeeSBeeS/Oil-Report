@@ -80,17 +80,21 @@ test('the report is laid out like the ViscoPen report, on the letterhead from Se
     assert_contains('<img src="'.$standard.'"', $html, 'the standard letterhead across the top');
     foreach (['Oil analysis report', 'Report no. OA-1001', 'Critical', 'Immediate action required.', '1 critical · 1 caution results',
         'Reviewed by System Administrator', 'Demo Client (Pty) Ltd', 'Caterpillar 777G', 'Within limits', 'What to do next',
-        'Yateks® Africa - A Division of ISO-Reliability Partners', 'Tel 010 449 6414', 'www.yateksafrica.co.za'] as $text) {
+        'ISO-Reliability Partners', 'Unit C7 & C8 MotorCity Germiston', 'Tel 010 449 6414', 'info@iiso.co.za'] as $text) {
         assert_contains(htmlspecialchars($text, ENT_QUOTES), $html);
     }
     assert_same(0, substr_count($html, 'Soot <span class="sym">'), 'a name is not repeated as its symbol');
+    assert_same(0, substr_count($html, 'yateks'), 'no Yateks Africa details: the letterhead is ISO-Reliability Partners\'');
+    assert_contains('info@iiso.co.za</td>', $html, 'no website is shown while none is set');
 
     // Settings change the footer; empty fields fall back to the standard details.
     set_setting('report_company', 'Acme Lubrication');
     set_setting('report_phone', '');
+    set_setting('report_website', 'www.example.co.za');
     $html = (new ReportRenderer())->html($report);
     assert_contains('Acme Lubrication', $html);
     assert_contains('Tel 010 449 6414', $html);
+    assert_contains('info@iiso.co.za&nbsp;&nbsp;·&nbsp;&nbsp;www.example.co.za', $html, 'a website set in Settings is shown');
 
     // A company letterhead uploaded in Settings, and a client's own letterhead, replace the standard one.
     $dir = (string) Config::get('paths.letterhead');

@@ -48,7 +48,7 @@
         $field = static function (string $key, string $label, string $type = 'text') use ($settings): string {
             return '<div class="field"><label for="' . $key . '">' . View::e($label) . '</label>'
                 . '<input type="' . $type . '" id="' . $key . '" name="' . $key . '" maxlength="' . ReportLetterhead::MAX_LENGTH[$key] . '"'
-                . ' value="' . View::e($settings[$key] ?? '') . '" placeholder="' . View::e(ReportLetterhead::DEFAULTS[$key]) . '"></div>';
+                . ' value="' . View::e($settings[$key] ?? '') . '" placeholder="' . View::e(ReportLetterhead::DEFAULTS[$key] !== '' ? ReportLetterhead::DEFAULTS[$key] : 'Not shown on reports') . '"></div>';
         };
         ?>
         <div class="grid-2">

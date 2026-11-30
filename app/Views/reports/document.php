@@ -118,11 +118,21 @@ $values = static function (array $rows, string $heading) use ($e, $fmt, $assessm
 };
 
 $footer = static function (bool $pageNumbers) use ($e, $company, $version, $number): void {
+    // Tel · email · website, leaving out whichever is empty.
+    $contact = array_filter([
+        $company['report_phone'] !== '' ? 'Tel ' . $company['report_phone'] : '',
+        $company['report_email'],
+        $company['report_website'],
+    ], static fn (string $part): bool => $part !== '');
     ?>
     <table class="footer">
         <tr><td colspan="2" class="company"><?= $e($company['report_company']) ?></td></tr>
-        <tr><td colspan="2" class="contact"><?= $e($company['report_address']) ?></td></tr>
-        <tr><td colspan="2" class="contact">Tel <?= $e($company['report_phone']) ?>&nbsp;&nbsp;·&nbsp;&nbsp;<?= $e($company['report_email']) ?>&nbsp;&nbsp;·&nbsp;&nbsp;<?= $e($company['report_website']) ?></td></tr>
+        <?php if ($company['report_address'] !== ''): ?>
+            <tr><td colspan="2" class="contact"><?= $e($company['report_address']) ?></td></tr>
+        <?php endif; ?>
+        <?php if ($contact): ?>
+            <tr><td colspan="2" class="contact"><?= implode('&nbsp;&nbsp;·&nbsp;&nbsp;', array_map($e, $contact)) ?></td></tr>
+        <?php endif; ?>
         <tr>
             <td class="small" width="58%"><?= $e($company['report_disclaimer']) ?></td>
             <td class="small r" width="42%">Oil Analysis <?= $e($version) ?>&nbsp;·&nbsp;Report <?= $e($number) ?>
