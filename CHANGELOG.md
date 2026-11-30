@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.2.2
+
+Report fixes, from the first real report on oil.iiso.co.za.
+
+- The letterhead across the top is always the company's (Settings, or the standard ISO-Reliability Partners one). A
+  client's letterhead image no longer replaces it: a square client logo uploaded as a letterhead filled most of page 1
+  and pushed the report onto page 2. The client's logo, or without one their letterhead image, is shown small next to
+  the report title.
+- Every report image is sized to fit a fixed box (letterhead: page width by at most 32 mm; client image: 45 x 14 mm),
+  so no upload can take over the page.
+- The result band no longer says "All results within limits" when no limits are set: it says "No limits set", or how
+  many results are within limits and how many have none.
+- Cached PDFs are made again (layout v3).
+
 ## v1.2.1
 
 The report letterhead is ISO-Reliability Partners'.

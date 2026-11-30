@@ -14,10 +14,11 @@ use App\Core\Database;
  * Set under Settings → Report letterhead. Empty fields use DEFAULTS:
  * ISO-Reliability Partners (the owner's details; the same address and phone
  * as its Yateks Africa division). A default that is empty is left off the
- * report. The image is, in order: the client's own letterhead (Clients), the
- * one uploaded in Settings, or the standard one (Report/letterhead.jpg: the
- * "Oil Analysis" mark and the ISO-Reliability Partners logo, built by
- * design/letterhead/make-letterhead.php).
+ * report. The letterhead image is the one uploaded in Settings, or the
+ * standard one (Report/letterhead.jpg: the "Oil Analysis" mark and the
+ * ISO-Reliability Partners logo, built by design/letterhead/make-letterhead.php).
+ * A client's logo (or, without one, their letterhead image) is shown small,
+ * next to the report title.
  */
 final class ReportLetterhead
 {
@@ -76,13 +77,42 @@ final class ReportLetterhead
     }
 
     /**
-     * The image for a report's letterhead: the client's own, else the uploaded one, else the standard one.
+     * The letterhead across the top of every report: the one uploaded in
+     * Settings, else the standard ISO-Reliability Partners one. A client's
+     * own image never replaces it; it is shown next to the title instead.
      *
      * @param  array<string, string>|null  $settings
      */
-    public static function imageFor(?string $clientLetterhead, ?array $settings = null): string
+    public static function image(?array $settings = null): string
     {
-        return self::imagePath($clientLetterhead) ?? self::uploadedImage($settings) ?? self::STANDARD_IMAGE;
+        return self::uploadedImage($settings) ?? self::STANDARD_IMAGE;
+    }
+
+    /**
+     * The client's image for next to the report title: their logo, else
+     * their letterhead image (Clients), or null when they have neither.
+     */
+    public static function clientImage(?string $logo, ?string $letterhead): ?string
+    {
+        return self::imagePath($logo) ?? self::imagePath($letterhead);
+    }
+
+    /**
+     * The size, in mm, to show an image at so that it fits inside
+     * $maxWidth x $maxHeight without being stretched. Every report image is
+     * sized this way, so no upload, however tall, can take over the page.
+     *
+     * @return array{0: float, 1: float}|null  [width, height], or null when it is not a readable image
+     */
+    public static function fit(?string $path, float $maxWidth, float $maxHeight): ?array
+    {
+        $info = $path !== null && is_file($path) ? @getimagesize($path) : false;
+        if ($info === false || $info[0] <= 0 || $info[1] <= 0) {
+            return null;
+        }
+        $scale = min($maxWidth / $info[0], $maxHeight / $info[1]);
+
+        return [round($info[0] * $scale, 2), round($info[1] * $scale, 2)];
     }
 
     /**
@@ -109,9 +139,9 @@ final class ReportLetterhead
      *
      * @param  array<string, string>|null  $settings
      */
-    public static function fingerprint(?string $clientLetterhead, ?array $settings = null): string
+    public static function fingerprint(?array $settings = null): string
     {
-        $image = self::imageFor($clientLetterhead, $settings);
+        $image = self::image($settings);
 
         return substr(sha1(json_encode(self::values($settings)) . '|' . basename($image) . '|' . (string) @filesize($image)), 0, 12);
     }
