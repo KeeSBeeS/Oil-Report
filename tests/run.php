@@ -162,6 +162,11 @@ spl_autoload_register(static function (string $class): void {
     }
 });
 
+// mPDF and the PDF parser, when installed (composer install).
+if (is_file(OAR_TEST_ROOT.'/vendor/autoload.php')) {
+    require OAR_TEST_ROOT.'/vendor/autoload.php';
+}
+
 require_once OAR_TEST_ROOT.'/installer/stubs/tools.php.stub';
 define('OAR_SETUP_LIBRARY', true);
 require_once OAR_TEST_ROOT.'/installer/oil-report-setup.php';

@@ -135,6 +135,18 @@ final class UploadService
     /** Store a letterhead or logo image for a client. */
     public function storeLetterhead(array $file, int $clientId, string $kind = 'letterhead'): string
     {
+        return $this->storeImage($file, sprintf('client-%d-%s', $clientId, $kind));
+    }
+
+    /** Store the company letterhead (Settings → Report letterhead). */
+    public function storeCompanyLetterhead(array $file): string
+    {
+        return $this->storeImage($file, 'company-letterhead');
+    }
+
+    /** Check and store a PNG or JPG in the letterhead folder; returns its file name. */
+    private function storeImage(array $file, string $prefix): string
+    {
         $this->assertUploadOk($file);
 
         $tmp = $file['tmp_name'];
@@ -161,7 +173,7 @@ final class UploadService
             throw new RuntimeException('The letterhead folder is not available.');
         }
 
-        $name   = sprintf('client-%d-%s-%s.%s', $clientId, $kind, substr(bin2hex(random_bytes(4)), 0, 8), $allowed[$info[2]]);
+        $name   = sprintf('%s-%s.%s', $prefix, bin2hex(random_bytes(4)), $allowed[$info[2]]);
         $target = $dir . '/' . $name;
 
         if (!move_uploaded_file($tmp, $target)) {

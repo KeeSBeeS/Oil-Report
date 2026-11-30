@@ -295,4 +295,17 @@ test('the setup file installs a new site with its first administrator', function
     $page = $browser->get('/settings/updates');
     assert_contains('Save your recovery key', $page['body']);
     assert_contains('v1.1.0', $page['body']);
+
+    // Settings → Report letterhead, and the sample report it previews (the print view: this stand-in has no mPDF).
+    $page = $browser->get('/settings');
+    assert_contains('Report letterhead', $page['body']);
+    assert_contains('data:image/jpeg;base64,', $page['body'], 'the standard letterhead is shown');
+    $page = $browser->post('/settings', ['report_company' => 'Acme Lubrication', 'report_phone' => '011 000 0000', 'report_address' => '',
+        'report_email' => '', 'report_website' => '', 'report_disclaimer' => '', 'report_prefix' => 'OA', 'ai_model' => 'gpt-4o', 'require_review' => '1']);
+    assert_contains('Settings saved', $page['body']);
+    $preview = $browser->get('/settings/letterhead/preview')['body'];
+    assert_contains('Oil analysis report', $preview);
+    assert_contains('Acme Lubrication', $preview);
+    assert_contains('Tel 011 000 0000', $preview);
+    assert_contains('www.yateksafrica.co.za', $preview, 'empty fields use the standard details');
 });

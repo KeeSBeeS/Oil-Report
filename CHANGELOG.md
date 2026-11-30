@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.2.0
+
+Oil analysis reports on a letterhead, laid out like the RapidX ViscoPen web portal's reports.
+
+- **The report** (PDF and print view): the letterhead across the top of the first page with a navy and blue rule,
+  the title and report number, a coloured result band (Normal, Monitor, Caution, Critical) with the reason and the
+  number of results outside their limits, the sample and laboratory details in two columns, tables of measured
+  values with the assessment in colour, findings, "What to do next", the review, and the company's contact details
+  and disclaimer in the footer of every page with "Page n of m". Pages after the first start with a short
+  "(continued)" header; table headings stay with their tables.
+- **Settings → Report letterhead**: company, address, phone, email, website and disclaimer (empty fields use the
+  standard details), an uploaded letterhead image, and **Preview a sample report**. The standard letterhead is the
+  ViscoPen one with an "Oil Analysis" mark in place of the RapidX ViscoPen logo. A client's own letterhead (Clients)
+  still replaces it on that client's reports; the client's logo now sits next to the report title.
+- Company details entered under the old "Company details" carry over (migration `0002_report_letterhead`).
+- A cached PDF is made again when the report, the letterhead or the layout changes, so reports already rendered
+  show the new layout the next time they are downloaded.
+
 ## v1.1.0
 
 The Update Manager from the ISO Command Centre, rebuilt for this plain-PHP app. The site now

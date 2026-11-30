@@ -81,18 +81,23 @@ final class ReportController
         }
 
         $dir = (string) Config::get('paths.reports');
+        $renderer = new ReportRenderer();
 
-        // Serve the cached PDF if we already rendered one.
-        if (!empty($report['pdf_path'])) {
+        // Serve the cached PDF while it is still current: its name changes
+        // with the report, the letterhead and the layout.
+        if (!empty($report['pdf_path']) && basename((string) $report['pdf_path']) === $renderer->fileName($report)) {
             $path = $dir . '/' . basename((string) $report['pdf_path']);
             if (is_file($path)) {
                 $this->streamPdf($path, $report);
             }
         }
 
-        // Otherwise render on demand.
+        // Otherwise render on demand, and remove the out-of-date copy.
         try {
-            $path = (new ReportRenderer())->toPdf($report);
+            $path = $renderer->toPdf($report);
+            if (!empty($report['pdf_path']) && basename((string) $report['pdf_path']) !== basename($path)) {
+                @unlink($dir . '/' . basename((string) $report['pdf_path']));
+            }
             $repo->setPdfPath((int) $report['id'], basename($path));
             AuditService::log('report_pdf_downloaded', 'report', (int) $report['id']);
             $this->streamPdf($path, $report);

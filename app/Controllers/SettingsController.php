@@ -15,6 +15,9 @@ use App\Repositories\LimitRepository;
 use App\Services\AuditService;
 use App\Services\ElementInfo;
 use App\Services\JobQueue;
+use App\Services\ReportLetterhead;
+use App\Services\ReportRenderer;
+use App\Services\UploadService;
 
 final class SettingsController
 {
@@ -22,9 +25,14 @@ final class SettingsController
     {
         Auth::requireAdmin();
 
+        $settings = $this->allSettings();
+        $uploaded = ReportLetterhead::uploadedImage($settings);
+
         View::render('admin/settings', [
-            'settings' => $this->allSettings(),
-            'queue'    => JobQueue::stats(),
+            'settings'   => $settings,
+            'queue'      => JobQueue::stats(),
+            'letterhead' => ReportLetterhead::dataUri($uploaded ?? ReportLetterhead::STANDARD_IMAGE),
+            'customLetterhead' => $uploaded !== null,
         ], 'Settings');
     }
 
@@ -33,11 +41,7 @@ final class SettingsController
         Auth::requireAdmin();
         Csrf::verifyOrDie();
 
-        $allowed = [
-            'company_name', 'company_email', 'company_phone',
-            'report_prefix', 'require_review', 'ai_model',
-        ];
-
+        $allowed = ['report_prefix', 'require_review', 'ai_model'];
         foreach ($allowed as $key) {
             if (!array_key_exists($key, $_POST)) {
                 // Unchecked checkboxes do not post at all.
@@ -50,9 +54,51 @@ final class SettingsController
             $this->set($key, $value);
         }
 
+        // Report letterhead: empty fields use the standard details.
+        foreach (ReportLetterhead::MAX_LENGTH as $key => $max) {
+            if (array_key_exists($key, $_POST)) {
+                $this->set($key, mb_substr(trim((string) Request::post($key, '')), 0, $max));
+            }
+        }
+
+        try {
+            if (!empty($_FILES['letterhead']['name'])) {
+                ReportLetterhead::useUploaded((new UploadService())->storeCompanyLetterhead($_FILES['letterhead']));
+                AuditService::log('letterhead_uploaded', 'settings', null);
+            } elseif (Request::post('remove_letterhead') === '1') {
+                ReportLetterhead::removeUploaded();
+                AuditService::log('letterhead_removed', 'settings', null);
+            }
+        } catch (\RuntimeException $e) {
+            Session::flash('error', $e->getMessage());
+            Response::redirect('/settings');
+        }
+
         AuditService::log('settings_updated', 'settings', null);
         Session::flash('success', 'Settings saved.');
         Response::redirect('/settings');
+    }
+
+    /**
+     * A sample report on the current letterhead, to check it without a real
+     * report: the PDF when mPDF is installed, otherwise the print view.
+     */
+    public function letterheadPreview(): void
+    {
+        Auth::requireAdmin();
+
+        $renderer = new ReportRenderer();
+        $sample = ReportRenderer::sampleReport();
+        if (class_exists(\Mpdf\Mpdf::class)) {
+            header('Content-Type: application/pdf');
+            header('Content-Disposition: inline; filename="Sample-oil-analysis-report.pdf"');
+            header('Cache-Control: no-store');
+            echo $renderer->pdfBytes($sample);
+            exit;
+        }
+        header('Content-Type: text/html; charset=utf-8');
+        echo $renderer->html($sample, false);
+        exit;
     }
 
     // -----------------------------------------------------------------

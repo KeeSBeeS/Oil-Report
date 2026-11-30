@@ -204,6 +204,9 @@ function handleRenderPdf(int $sampleId): void
 
     $renderer = new ReportRenderer();
     $path     = $renderer->toPdf($report);
+    if (!empty($report['pdf_path']) && basename((string) $report['pdf_path']) !== basename($path)) {
+        @unlink(dirname($path) . '/' . basename((string) $report['pdf_path']));
+    }
 
     $reports->setPdfPath((int) $report['id'], basename($path));
     AuditService::log('report_pdf_rendered', 'report', (int) $report['id']);

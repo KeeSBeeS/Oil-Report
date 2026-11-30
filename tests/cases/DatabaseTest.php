@@ -23,8 +23,10 @@ test('the first migration builds an empty database from schema.sql and seed.sql'
     [, $pdo] = fresh_database('migrate');
     $migrator = new Migrator($pdo, OAR_TEST_ROOT.'/database');
 
-    assert_same(['0001_initial_schema'], $migrator->pending());
-    assert_same(['0001_initial_schema'], $migrator->run());
+    $all = array_keys($migrator->files());
+    assert_same('0001_initial_schema', $all[0]);
+    assert_same($all, $migrator->pending());
+    assert_same($all, $migrator->run());
     assert_same([], $migrator->pending());
     assert_same(12, count(table_names($pdo)), '11 tables and schema_migrations');
     assert_same('admin@example.com', $pdo->query("SELECT email FROM users WHERE role = 'admin'")->fetchColumn());
@@ -40,7 +42,7 @@ test('the first migration leaves an existing installation alone', function () {
     $migrator->runSqlFile(OAR_TEST_ROOT.'/database/seed.sql');
     $pdo->exec("INSERT INTO clients (name) VALUES ('Real client')");
 
-    assert_same(['0001_initial_schema'], $migrator->run());
+    assert_same(array_keys($migrator->files()), $migrator->run());
     assert_same('1', (string) $pdo->query("SELECT COUNT(*) FROM clients WHERE name = 'Real client'")->fetchColumn(), 'data is kept');
 });
 

@@ -48,14 +48,15 @@ $action = $isNew ? '/clients' : '/clients/' . (int) $client['id'];
                         <label for="letterhead">Letterhead image</label>
                         <input type="file" id="letterhead" name="letterhead" accept="image/png,image/jpeg">
                         <p class="hint">
-                            PNG or JPG, full page width, under 5 MB. Appears across the top of the PDF.
+                            Optional. PNG or JPG under 5 MB, a wide banner (2200 &times; 300 px fits best).
+                            Replaces the letterhead from Settings on this client's reports.
                             <?= !empty($client['letterhead_path']) ? 'One is already set; uploading replaces it.' : '' ?>
                         </p>
                     </div>
                     <div class="field">
                         <label for="logo">Logo</label>
                         <input type="file" id="logo" name="logo" accept="image/png,image/jpeg">
-                        <p class="hint">Used in the report header when no letterhead is set.</p>
+                        <p class="hint">Optional. Shown next to the report title on this client's reports.</p>
                     </div>
                 </div>
             <?php endif; ?>

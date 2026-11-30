@@ -1,7 +1,8 @@
 # Oil Analysis Reporting Platform
 
 A password-protected platform that accepts laboratory oil-analysis PDFs, evaluates them
-against configurable industry limits, and produces reviewed reports on client letterhead.
+against configurable industry limits, and produces reviewed reports on a letterhead, laid out like the RapidX
+ViscoPen web portal's reports.
 
 Built for **shared DirectAdmin hosting**: plain PHP 8.1+, MySQL/MariaDB, no daemons,
 no root, no Docker.
@@ -87,8 +88,10 @@ server set up with the setup file.
 
 1. Settings → Updates: save the recovery key (shown once). On a development checkout, change
    the seeded admin password (forced).
-2. Settings → set your company name, email, phone and report prefix.
-3. Clients → add a real client, upload their letterhead (PNG/JPG, full page width).
+2. Settings → Report letterhead: check the company details and the letterhead, and open **Preview a sample report**.
+   Set the report number prefix.
+3. Clients → add a real client. Only upload a letterhead for a client whose reports should carry their own
+   letterhead instead of yours.
 4. Units → add the equipment, setting the **application** correctly — this selects the limit set.
 5. Limits → **review every value** before relying on a report commercially (see below).
 6. Upload one real lab PDF and check the **Extracted text** panel on the sample page

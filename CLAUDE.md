@@ -39,6 +39,14 @@ public_html/               index.php (front door), recovery.php, .htaccess, asse
 - **Maintenance** (`maintenance.php`) is enforced by the front door; only `/settings/updates`, `/settings/updates/finish`, `/login`, `/logout` and `/account/password` get through, and `cron.php` skips the worker.
 - **The Updates page** is `UpdateController` (admins only). The GitHub token is saved to `shared/github-token.php`; settings under `updates` in `config.php` are optional (`repository`, `api_url`, `keep_releases`, `keep_backups`, `window`).
 
+## Reports
+
+- The report is `app/Views/reports/document.php`, rendered by `App\Services\ReportRenderer` with mPDF (PDF) or in the browser (print view). Its layout follows the RapidX ViscoPen web portal's report (`KeeSBeeS/RapidX-Viscopen-Webplatform`, `src/Services/ReportPdf.php`): letterhead image and navy/blue rules, title and report number, result band with a status rail, two fact columns, tables with the assessment coloured in the last column, findings and "What to do next", footer with the company details and "Page n of m" on every page, "(continued)" header after page 1. Keep its colours (navy `#0f2a55`, blue `#1f6fd1`, ink `#14223a`, muted `#5a6880`, lines `#d9e1ec`).
+- The report never judges anything itself: statuses and the severity come from `AnalysisService` and the limits.
+- Letterhead details: `App\Services\ReportLetterhead` (Settings `report_*`, empty = `DEFAULTS`; image = the client's letterhead, else the one uploaded in Settings, else `app/Services/Report/letterhead.jpg`, 2200 × 300 px).
+- mPDF quirks: any `@media` rule in the PDF's CSS produces thousands of blank pages, so browser-only CSS is only output when `$mpdf` is false; descendant selectors on blocks inside table cells are ignored, so those blocks get one class each; the running header and footer are named in `@page` / `@page :first`.
+- Cached PDFs are named by `ReportRenderer::fileName()` (report, letterhead, layout and version). Bump `ReportRenderer::LAYOUT` when the layout changes.
+
 ## Commands
 
 ```bash
