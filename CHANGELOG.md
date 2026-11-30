@@ -10,6 +10,10 @@ The report letterhead is ISO-Reliability Partners'.
   Tel 010 449 6414, info@iiso.co.za. There is no standard website; a website entered in Settings → Report
   letterhead is shown after the email.
 - The footer leaves out an empty address, phone, email or website instead of showing a blank.
+- Fix: on MySQL 8, database backups left out every `DEFAULT CURRENT_TIMESTAMP` column (MySQL 8 labels them
+  `DEFAULT_GENERATED`), so restoring one, or switching back with the database, reset those times to the moment of the
+  restore. Only computed columns are left out now. MariaDB was not affected. Found by the release workflow's tests on
+  MySQL 8.
 
 ## v1.2.0
 
